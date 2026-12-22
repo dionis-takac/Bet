@@ -1,0 +1,153 @@
+@page
+@model SettingsModel
+@{
+    ViewData["Title"] = "Podešavanja";
+}
+
+<form method="post">
+<div asp-validation-summary="All" class="text-danger"></div>
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card mb-4"><div class="card-body">
+            <h5 class="card-title">Notifikacije</h5>
+            <div class="mb-3">
+                <label class="form-label">Pragovi promene Pinnacle kvote (%)</label>
+                <input asp-for="S.ThresholdsCsv" class="form-control" placeholder="10,20,30" />
+                <div class="form-text">Za svaki prag stiže posebna poruka (jednom po ishodu). Npr. <code>10,20,30</code>: 2.00 → 1.80 = pad 10%.</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Poredi sa</label>
+                <select asp-for="S.ReferenceMode" class="form-select">
+                    <option value="0">Otvaranjem (prva kvota koju smo videli)</option>
+                    <option value="1">Kvotom od pre N minuta</option>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">N minuta (za režim „pre N minuta“)</label>
+                <input asp-for="S.WindowMinutes" type="number" min="5" class="form-control" />
+            </div>
+            <div class="form-check mb-2">
+                <input asp-for="S.AlertOnRise" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.AlertOnRise">Javi i kad kvota <b>poraste</b> za prag</label>
+            </div>
+            <div class="form-check mb-2">
+                <input asp-for="S.OnlyWhenDomesticHigher" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.OnlyWhenDomesticHigher">Šalji samo ako je domaća kvota <b>veća</b> od trenutne Pinnacle</label>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Minimalni EV domaće kvote vs Pinnacle fair (%) — 0 = isključeno</label>
+                <input asp-for="S.MinDomesticEvPct" type="number" step="0.5" class="form-control" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Ignoriši kvote veće od</label>
+                <input asp-for="S.MaxOddsToTrack" type="number" step="0.5" class="form-control" />
+                <div class="form-text">Velike kvote (autsajderi) se procentualno mnogo pomeraju i prave šum.</div>
+            </div>
+        </div></div>
+
+        <div class="card mb-4"><div class="card-body">
+            <h5 class="card-title">Telegram</h5>
+            @if (!Model.TelegramOk)
+            {
+                <div class="alert alert-warning small">BotToken nije podešen (<code>Telegram:BotToken</code> u appsettings / user-secrets).</div>
+            }
+            <div class="mb-3">
+                <label class="form-label">Chat ID</label>
+                <input asp-for="S.TelegramChatId" class="form-control" placeholder="npr. 123456789 ili -100…" />
+                <div class="form-text">Pošalji botu poruku pa klikni „Pronađi chat ID“.</div>
+            </div>
+            @if (Model.Chats.Count > 0)
+            {
+                <ul class="small">
+                    @foreach (var c in Model.Chats) { <li><code>@c.Id</code> — @c.Name</li> }
+                </ul>
+            }
+            <div class="d-flex gap-2">
+                <button asp-page-handler="FindChats" class="btn btn-outline-secondary btn-sm" formnovalidate>Pronađi chat ID</button>
+                <button asp-page-handler="Test" class="btn btn-outline-secondary btn-sm" formnovalidate>Pošalji test poruku</button>
+            </div>
+        </div></div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card mb-4"><div class="card-body">
+            <h5 class="card-title">Kladionice i tržišta</h5>
+            <div class="row">
+                <div class="col mb-3">
+                    <label class="form-label">Strana (sharp)</label>
+                    <input asp-for="S.SharpBookmaker" class="form-control" />
+                </div>
+                <div class="col mb-3">
+                    <label class="form-label">Domaća (za poređenje)</label>
+                    <input asp-for="S.DomesticBookmaker" class="form-control" />
+                </div>
+            </div>
+            <div class="form-text mb-3">PropLine ključevi kladionica (npr. <code>pinnacle</code>; domaće: <code>mozzart</code>, <code>meridianbet</code>, <code>maxbet</code>, <code>soccerbet</code>, <code>admiralbet</code>). Oba se vuku u istom pozivu, bez dodatnog troška.</div>
+            <div class="form-check mb-2">
+                <input asp-for="S.Track1X2" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.Track1X2">Konačan ishod (1 / X / 2)</label>
+            </div>
+            <div class="form-check mb-2">
+                <input asp-for="S.TrackGoals" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.TrackGoals">Golovi 0-2 / 3+ (Under/Over linija)</label>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Linija golova</label>
+                <input asp-for="S.GoalsLine" type="number" step="0.5" class="form-control" />
+                <div class="form-text">2.5 = „0-2“ (Under) i „3+“ (Over).</div>
+            </div>
+        </div></div>
+
+        <div class="card mb-4"><div class="card-body">
+            <h5 class="card-title">Raspored i budžet poziva</h5>
+            <div class="row">
+                <div class="col-6 mb-3">
+                    <label class="form-label">Prati mečeve u narednih (h)</label>
+                    <input asp-for="S.LookaheadHours" type="number" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Ciklus kvota (min)</label>
+                    <input asp-for="S.PollIntervalMinutes" type="number" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Raspored osvežavaj na (h)</label>
+                    <input asp-for="S.ScheduleRefreshHours" type="number" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Dnevni budžet poziva</label>
+                    <input asp-for="S.DailyCallBudget" type="number" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Sigurnosna rezerva poziva</label>
+                    <input asp-for="S.SafetyReserveCalls" type="number" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Vremenska zona</label>
+                    <input asp-for="S.TimeZoneId" class="form-control" />
+                </div>
+            </div>
+            <h6>Noćna pauza</h6>
+            <div class="row">
+                <div class="col-4 mb-3">
+                    <label class="form-label">Od (h)</label>
+                    <input asp-for="S.QuietFromHour" type="number" min="0" max="23" class="form-control" />
+                </div>
+                <div class="col-4 mb-3">
+                    <label class="form-label">Do (h)</label>
+                    <input asp-for="S.QuietToHour" type="number" min="0" max="23" class="form-control" />
+                </div>
+                <div class="col-4 mb-3">
+                    <label class="form-label">Osim ako meč počinje pre (h)</label>
+                    <input asp-for="S.QuietUnlessKickoffBeforeHour" type="number" min="0" max="23" class="form-control" />
+                </div>
+            </div>
+            <div class="form-text">
+                Budžet se automatski deli: od preostalih poziva oduzme se rezerva za raspored do UTC ponoći,
+                ostatak se ravnomerno raspoređuje po preostalim ciklusima. Lige sa mečem koji uskoro počinje i one
+                koje dugo nisu osvežene dobijaju prednost.
+            </div>
+        </div></div>
+    </div>
+</div>
+<button asp-page-handler="Save" class="btn btn-primary">Sačuvaj</button>
+</form>

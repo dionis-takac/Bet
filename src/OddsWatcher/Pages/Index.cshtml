@@ -1,0 +1,142 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Pregled";
+    string Local(DateTime? utc) => utc is null ? "–" : TimeHelper.ToLocal(utc.Value, Model.Tz).ToString("dd.MM. HH:mm:ss");
+
+    // Što je veći plus domaće kvote, to je zelena jača: ~0% svetlo zelena, 10%+ tamno zelena sa belim slovima.
+    string PlusStyle(decimal pct)
+    {
+        var t = (double)Math.Clamp(pct / 10m, 0m, 1m);
+        var light = 90 - t * 58;        // 90% → 32% lightness
+        var sat = 60 + t * 15;          // 60% → 75% saturation
+        var text = light < 55 ? "#ffffff" : "#05603a";
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"background: hsl(145, {sat:0}%, {light:0}%); color: {text};");
+    }
+}
+
+@if (!Model.PropLineOk || !Model.TelegramOk || string.IsNullOrWhiteSpace(Model.S.TelegramChatId))
+{
+    <div class="alert alert-warning">
+        <b>Podešavanje nije završeno:</b>
+        @if (!Model.PropLineOk) { <div>• Unesi <code>PropLine:ApiKey</code> (appsettings.json ili <code>dotnet user-secrets</code>).</div> }
+        @if (!Model.TelegramOk) { <div>• Unesi <code>Telegram:BotToken</code> (token od @@BotFather).</div> }
+        @if (string.IsNullOrWhiteSpace(Model.S.TelegramChatId)) { <div>• Postavi Telegram Chat ID na stranici <a href="/Settings">Podešavanja</a>.</div> }
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">PropLine pozivi danas (UTC)</div>
+            <div class="fs-3 fw-semibold">@Model.Quota.Used / @Model.Quota.Limit</div>
+            <div class="small">Preostalo: <b>@Model.Quota.Remaining</b> · reset @Local(Model.Quota.ResetUtc)</div>
+        </div></div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Raspodela budžeta</div>
+            @if (Model.Plan is not null)
+            {
+                <div class="fs-3 fw-semibold">@Model.Plan.CallsPerCycle.ToString("0.00") <span class="fs-6">poziva/ciklus</span></div>
+                <div class="small">Za kvote: @Model.Plan.OddsBudget · ciklusa do reseta: @Model.Plan.CyclesLeft · rezerva za raspored: @Model.Plan.ScheduleReserve</div>
+            }
+        </div></div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Lige</div>
+            <div class="fs-3 fw-semibold">@Model.EnabledLeagues <span class="fs-6">uključeno</span></div>
+            <div class="small">Sa mečevima u narednih @Model.S.LookaheadHours h: <b>@(Model.Plan?.Candidates.Count ?? 0)</b> (na redu za osvežavanje)</div>
+        </div></div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Status @(Model.S.Paused ? "– PAUZIRANO" : "")</div>
+            <div class="small">Poslednji ciklus: @Local(Model.State.LastCycleUtc)</div>
+            <div class="small">Sledeći: @Local(Model.State.NextCycleUtc)</div>
+            <div class="small text-truncate" title="@Model.State.LastCycleSummary">@Model.State.LastCycleSummary</div>
+            <form method="post" class="mt-2 d-flex gap-2">
+                <button asp-page-handler="RunNow" class="btn btn-sm btn-primary">Pokreni sada</button>
+                <button asp-page-handler="TogglePause" class="btn btn-sm btn-outline-secondary">@(Model.S.Paused ? "Nastavi" : "Pauziraj")</button>
+            </form>
+        </div></div>
+    </div>
+</div>
+
+@if (Model.Plan is { Candidates.Count: > 0 })
+{
+    <details class="mb-4">
+        <summary>Redosled liga za sledeći ciklus (sledećih @Model.Plan.CallsThisCycle se preuzima)</summary>
+        <table class="table table-sm mt-2 bg-white">
+            <thead><tr><th>Liga</th><th>Mečeva</th><th>Prvi meč</th><th>Poslednje preuzimanje</th><th>Skor</th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Plan.Candidates.Take(25))
+            {
+                <tr><td>@c.League.Title</td><td>@c.MatchCount</td><td>@Local(c.NextKickoffUtc)</td><td>@Local(c.League.LastOddsPollUtc)</td><td>@c.Score.ToString("0")</td></tr>
+            }
+            </tbody>
+        </table>
+    </details>
+}
+
+<h5>Mečevi u narednih @Model.S.LookaheadHours h <small class="text-muted">— gore: Pinnacle otvaranje → sada (%) · dole: @Model.S.DomesticBookmaker (% razlike u odnosu na trenutnu Pinnacle kvotu)</small></h5>
+<div class="table-responsive">
+<table class="table table-sm table-hover bg-white">
+    <thead class="table-light">
+        <tr>
+            <th>Vreme</th><th>Liga</th><th>Meč</th>
+            @foreach (var c in IndexModel.Columns) { <th class="text-center">@c.Label</th> }
+        </tr>
+    </thead>
+    <tbody>
+    @foreach (var r in Model.Rows)
+    {
+        <tr>
+            <td class="odds">@r.KickoffLocal.ToString("dd.MM HH:mm")</td>
+            <td class="small">@r.League</td>
+            <td>@r.Match.HomeTeam – @r.Match.AwayTeam</td>
+            @foreach (var c in IndexModel.Columns)
+            {
+                var key = c.Market + c.Sel;
+                <td class="odds text-center small">
+                    @if (r.Sharp.TryGetValue(key, out var p))
+                    {
+                        var ch = p.OpeningPrice > 0 ? (p.Price - p.OpeningPrice) / p.OpeningPrice * 100m : 0;
+                        <span class="hint" title="@Model.S.SharpBookmaker – otvaranje (prva preuzeta kvota)&#10;Preuzeto: @Local(p.OpeningUtc)">@p.OpeningPrice.ToString("0.00")</span><span>→</span><b class="hint" title="@Model.S.SharpBookmaker – trenutna kvota&#10;Poslednja promena: @Local(p.UpdatedUtc)&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</b>
+                        @if (ch != 0) { <span class="@(ch < 0 ? "down" : "up")">(@ch.ToString("+0.0;-0.0")%)</span> }
+                    }
+                    else { <span class="text-muted">–</span> }
+                    <br />
+                    @if (r.Domestic.TryGetValue(key, out var d))
+                    {
+                        var higher = p is not null && d.Price > p.Price;
+                        var plusPct = higher ? (d.Price / p!.Price - 1m) * 100m : 0m;
+                        <span class="hint @(higher ? "dom-plus" : "")" style="@(higher ? PlusStyle(plusPct) : null)"
+                              title="@Model.S.DomesticBookmaker – trenutna kvota (% = razlika u odnosu na trenutnu @Model.S.SharpBookmaker kvotu)&#10;Otvaranje: @d.OpeningPrice.ToString("0.00") (preuzeto @Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)">
+                            <span class="@(higher ? "" : "text-muted")">@d.Price.ToString("0.00")</span>
+                            @if (p is not null && p.Price > 0)
+                            {
+                                var diff = (d.Price / p.Price - 1m) * 100m;
+                                <span class="@(diff < 0 ? "down-soft" : diff == 0 ? "text-muted" : "")">(@diff.ToString("+0.0;-0.0;0.0")%)</span>
+                            }
+                        </span>
+                    }
+                    else { <span class="text-muted">–</span> }
+                </td>
+            }
+        </tr>
+    }
+    @if (Model.Rows.Count == 0)
+    {
+        <tr><td colspan="8" class="text-muted">Nema mečeva u bazi. Raspored se preuzima automatski (ili klikni „Pokreni sada“).</td></tr>
+    }
+    </tbody>
+</table>
+</div>
+
+<h5 class="mt-4">Log</h5>
+<div class="bg-white border p-2 small-log">
+    @foreach (var l in Model.State.Log) { <div>@l</div> }
+</div>

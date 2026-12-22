@@ -1,0 +1,30 @@
+# Build
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# NuGet
+*.nupkg
+
+# Logs and local databases
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.mdf
+*.ldf
+
+# Local secrets
+.env
+appsettings.Local.json
+secrets.json

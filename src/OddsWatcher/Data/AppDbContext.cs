@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace OddsWatcher.Data;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<League> Leagues => Set<League>();
+    public DbSet<Match> Matches => Set<Match>();
+    public DbSet<OddsCurrent> OddsCurrent => Set<OddsCurrent>();
+    public DbSet<OddsSnapshot> OddsSnapshots => Set<OddsSnapshot>();
+    public DbSet<AlertSent> AlertsSent => Set<AlertSent>();
+    public DbSet<ApiUsage> ApiUsage => Set<ApiUsage>();
+    public DbSet<AppSettings> Settings => Set<AppSettings>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<League>().HasIndex(x => x.SportKey).IsUnique();
+
+        b.Entity<Match>().HasKey(x => x.Id);
+        b.Entity<Match>().HasIndex(x => new { x.SportKey, x.CommenceTimeUtc });
+        b.Entity<Match>().HasIndex(x => x.CommenceTimeUtc);
+
+        b.Entity<OddsCurrent>().HasKey(x => new { x.MatchId, x.Bookmaker, x.Market, x.Selection });
+        b.Entity<OddsCurrent>().Property(x => x.OpeningPrice).HasPrecision(8, 3);
+        b.Entity<OddsCurrent>().Property(x => x.Price).HasPrecision(8, 3);
+        b.Entity<OddsCurrent>().Property(x => x.Point).HasPrecision(6, 2);
+
+        b.Entity<OddsSnapshot>().HasIndex(x => new { x.MatchId, x.Bookmaker, x.Market, x.Selection, x.CapturedUtc });
+        b.Entity<OddsSnapshot>().Property(x => x.Price).HasPrecision(8, 3);
+        b.Entity<OddsSnapshot>().Property(x => x.Point).HasPrecision(6, 2);
+
+        b.Entity<AlertSent>().HasIndex(x => new { x.MatchId, x.Market, x.Selection, x.ThresholdPct, x.Direction }).IsUnique();
+        b.Entity<AlertSent>().HasIndex(x => x.SentUtc);
+        foreach (var p in new[] { nameof(AlertSent.ReferencePrice), nameof(AlertSent.SharpPrice), nameof(AlertSent.DomesticPrice) })
+            b.Entity<AlertSent>().Property(p).HasPrecision(8, 3);
+        b.Entity<AlertSent>().Property(x => x.ChangePct).HasPrecision(6, 2);
+
+        b.Entity<ApiUsage>().HasKey(x => x.DateUtc);
+
+        b.Entity<AppSettings>().Property(x => x.GoalsLine).HasPrecision(4, 2);
+        b.Entity<AppSettings>().Property(x => x.MinDomesticEvPct).HasPrecision(6, 2);
+        b.Entity<AppSettings>().Property(x => x.MaxOddsToTrack).HasPrecision(6, 2);
+        b.Entity<AppSettings>().Property(x => x.ReferenceMode).HasConversion<int>();
+        b.Entity<AppSettings>().HasData(new AppSettings { Id = 1 });
+    }
+}
