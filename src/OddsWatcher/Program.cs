@@ -31,6 +31,19 @@ using (var scope = app.Services.CreateScope())
 {
     var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
     await db.Database.EnsureCreatedAsync();
+    // EnsureCreated ne menja postojeću bazu, pa kolonu dodatu naknadno pravimo ručno.
+    await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('Matches', 'StartedUtc') IS NULL ALTER TABLE [Matches] ADD [StartedUtc] datetime2 NULL;");
+    await db.Database.ExecuteSqlRawAsync("""
+        IF OBJECT_ID('ApiKeyUsage') IS NULL
+        CREATE TABLE [ApiKeyUsage] (
+            [DateUtc] date NOT NULL,
+            [KeyId] nvarchar(16) NOT NULL,
+            [Calls] int NOT NULL,
+            [HeaderRemaining] int NULL,
+            [HeaderLimit] int NULL,
+            [UpdatedUtc] datetime2 NOT NULL,
+            CONSTRAINT [PK_ApiKeyUsage] PRIMARY KEY ([DateUtc], [KeyId]));
+        """);
 }
 
 app.UseStaticFiles();

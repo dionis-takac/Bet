@@ -26,6 +26,8 @@ public class Match
     [MaxLength(200)] public string AwayTeam { get; set; } = "";
     public DateTime CommenceTimeUtc { get; set; }
     public DateTime LastSeenUtc { get; set; }
+    /// <summary>Kad smo otkrili da je meč već počeo (i pre zvaničnog vremena); null = nije počeo.</summary>
+    public DateTime? StartedUtc { get; set; }
 }
 
 /// <summary>Trenutna i početna kvota po (meč, kladionica, tržište, ishod).</summary>
@@ -76,10 +78,12 @@ public class AlertSent
     public bool Delivered { get; set; }
 }
 
-/// <summary>Brojač poziva ka PropLine API-ju po UTC danu.</summary>
-public class ApiUsage
+/// <summary>Brojač poziva ka PropLine API-ju po UTC danu i API ključu.</summary>
+public class ApiKeyUsage
 {
     public DateOnly DateUtc { get; set; }
+    /// <summary>Skraćeni SHA-256 ključa (sam ključ se ne čuva).</summary>
+    [MaxLength(16)] public string KeyId { get; set; } = "";
     public int Calls { get; set; }
     public int? HeaderRemaining { get; set; }
     public int? HeaderLimit { get; set; }
@@ -128,6 +132,7 @@ public class AppSettings
     public int LookaheadHours { get; set; } = 24;
     public int PollIntervalMinutes { get; set; } = 5;
     public int ScheduleRefreshHours { get; set; } = 6;
+    /// <summary>Dnevni limit poziva po jednom API ključu.</summary>
     public int DailyCallBudget { get; set; } = 1000;
     /// <summary>Koliko poziva uvek ostaviti neiskorišćeno (sigurnosna rezerva).</summary>
     public int SafetyReserveCalls { get; set; } = 20;

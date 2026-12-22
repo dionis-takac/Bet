@@ -11,7 +11,7 @@ namespace OddsWatcher.Services;
 /// Kad promena pređe neki od pragova (10%, 20%...) šalje Telegram poruku sa domaćom kvotom.
 /// Za svaki prag se šalje samo jednom po ishodu.
 /// </summary>
-public class AlertService(TelegramNotifier telegram, WatcherState state, TimeProvider clock)
+public class AlertService(TelegramNotifier telegram, PropLineClient propLine, WatcherState state, TimeProvider clock)
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -37,7 +37,7 @@ public class AlertService(TelegramNotifier telegram, WatcherState state, TimePro
         // Samo Pinnacle kvote koje su se promenile od otvaranja i za mečeve koji još nisu počeli
         var sharp = await (from o in db.OddsCurrent
                            join m in db.Matches on o.MatchId equals m.Id
-                           where o.Bookmaker == s.SharpBookmaker && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until
+                           where o.Bookmaker == s.SharpBookmaker && m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until
                                  && o.LastSeenUtc > now.AddMinutes(-60)
                            select new { o, m }).ToListAsync(ct);
         if (sharp.Count == 0) return "alarmi: nema podataka";
@@ -69,8 +69,10 @@ public class AlertService(TelegramNotifier telegram, WatcherState state, TimePro
         }
 
         int sentCount = 0, suppressed = 0;
+        var startedByLeague = new Dictionary<string, HashSet<string>>();
         foreach (var x in sharp)
         {
+            if (x.m.StartedUtc is not null) continue; // otkriveno u ovom prolazu
             var o = x.o;
             decimal reference;
             if (windowRef is not null)
@@ -97,6 +99,21 @@ public class AlertService(TelegramNotifier telegram, WatcherState state, TimePro
             if (s.OnlyWhenDomesticHigher && (dom is null || dom.Price <= o.Price)) { suppressed++; continue; }
             if (s.MinDomesticEvPct > 0 && (ev is null || ev < s.MinDomesticEvPct)) { suppressed++; continue; }
 
+            // Vreme početka ume da bude pogrešno: pre slanja proveri da meč već ne traje (najviše 1 poziv po ligi).
+            if (x.m.CommenceTimeUtc - now <= ScoreCheckWindow)
+            {
+                if (!startedByLeague.TryGetValue(x.m.SportKey, out var started))
+                    startedByLeague[x.m.SportKey] = started = await GetStartedIdsAsync(x.m.SportKey, ct);
+                if (started.Contains(x.m.Id))
+                {
+                    x.m.StartedUtc = now;
+                    await db.SaveChangesAsync(ct);
+                    state.Add($"Meč je počeo ranije (rezultati), alarm nije poslat: {x.m.HomeTeam} – {x.m.AwayTeam}");
+                    suppressed++;
+                    continue;
+                }
+            }
+
             var top = fresh.Max();
             var league = leagueTitles.GetValueOrDefault(x.m.SportKey, x.m.SportKey);
             var text = BuildMessage(league, x.m, o, reference, changePct, top, dom, fair, ev, s, tz);
@@ -121,6 +138,23 @@ public class AlertService(TelegramNotifier telegram, WatcherState state, TimePro
         }
 
         return sentCount + suppressed == 0 ? "alarmi: 0" : $"alarmi: {sentCount} poslato, {suppressed} filtrirano";
+    }
+
+    static readonly TimeSpan ScoreCheckWindow = TimeSpan.FromHours(3);
+
+    async Task<HashSet<string>> GetStartedIdsAsync(string sportKey, CancellationToken ct)
+    {
+        try
+        {
+            var scores = await propLine.GetScoresAsync(sportKey, ct);
+            return scores.Where(x => x.HasStarted).Select(x => x.Id).ToHashSet();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Provera je dodatna zaštita; ako ne uspe, alarm se ipak šalje.
+            state.Add($"Provera rezultata za {sportKey} nije uspela: {ex.Message}");
+            return [];
+        }
     }
 
     /// <summary>Fair kvota = 1 / (normalizovana implicitna verovatnoća), multiplikativno uklanjanje marže.</summary>

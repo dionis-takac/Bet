@@ -10,6 +10,11 @@ public class PropLineOptions
 {
     public string BaseUrl { get; set; } = "https://api.prop-line.com";
     public string ApiKey { get; set; } = "";
+    /// <summary>Dodatni ključevi (PropLine:ApiKeys:0, :1 ...); rezerva, koriste se redom tek kad se prethodni potroši.</summary>
+    public List<string> ApiKeys { get; set; } = [];
+
+    public IReadOnlyList<string> AllKeys =>
+        ApiKeys.Prepend(ApiKey).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).Distinct().ToList();
 }
 
 // --- DTO (podskup PropLine šeme koji nam treba) ---
@@ -27,6 +32,22 @@ public record PlEvent(
     [property: JsonPropertyName("live")] bool? Live,
     [property: JsonPropertyName("is_outright")] bool? IsOutright,
     [property: JsonPropertyName("bookmakers")] List<PlBookmaker>? Bookmakers);
+
+public record PlScore(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("live")] bool? Live,
+    [property: JsonPropertyName("status")] string? Status,
+    [property: JsonPropertyName("home_score")] int? HomeScore,
+    [property: JsonPropertyName("away_score")] int? AwayScore)
+{
+    static readonly string[] StartedWords = ["live", "progress", "inplay", "half", "final", "finished", "complete", "ended"];
+
+    /// <summary>Meč je počeo (ili završen). Vrednosti statusa nisu dokumentovane, pa se gleda i rezultat.</summary>
+    [JsonIgnore]
+    public bool HasStarted =>
+        Live == true || HomeScore > 0 || AwayScore > 0 ||
+        (Status is not null && StartedWords.Any(w => Status.Replace("_", "").Replace("-", "").Contains(w, StringComparison.OrdinalIgnoreCase)));
+}
 
 public record PlBookmaker(
     [property: JsonPropertyName("key")] string Key,
@@ -74,13 +95,17 @@ public class PropLineClient(HttpClient http, IOptionsMonitor<PropLineOptions> op
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(options.CurrentValue.ApiKey);
+    public bool IsConfigured => options.CurrentValue.AllKeys.Count > 0;
 
     public Task<List<PlSport>> GetSportsAsync(CancellationToken ct) =>
         GetAsync<List<PlSport>>("/v1/sports", ct);
 
     public Task<List<PlEvent>> GetEventsAsync(string sportKey, CancellationToken ct) =>
         GetAsync<List<PlEvent>>($"/v1/sports/{Uri.EscapeDataString(sportKey)}/events", ct);
+
+    /// <summary>Rezultati i status mečeva lige (1 poziv).</summary>
+    public Task<List<PlScore>> GetScoresAsync(string sportKey, CancellationToken ct) =>
+        GetAsync<List<PlScore>>($"/v1/sports/{Uri.EscapeDataString(sportKey)}/scores?days_from=1", ct);
 
     /// <summary>
     /// Jedan poziv = sve utakmice lige, oba tržišta, obe kladionice.
@@ -95,17 +120,27 @@ public class PropLineClient(HttpClient http, IOptionsMonitor<PropLineOptions> op
     async Task<T> GetAsync<T>(string pathAndQuery, CancellationToken ct)
     {
         var o = options.CurrentValue;
-        if (string.IsNullOrWhiteSpace(o.ApiKey))
+        if (!IsConfigured)
             throw new InvalidOperationException("PropLine:ApiKey nije podešen.");
 
-        if (!await quota.TryReserveAsync(ct))
-            throw new PropLineQuotaException("Dnevni budžet PropLine poziva je potrošen.");
+        // Potrošen ili neispravan ključ se isključuje do reseta, pa se isti poziv ponavlja sledećim ključem.
+        while (true)
+        {
+            var key = await quota.TryReserveAsync(ct)
+                ?? throw new PropLineQuotaException("Dnevni budžet PropLine poziva je potrošen (ili nijedan ključ nije ispravan).");
+            var (ok, result) = await SendAsync<T>(o, key, pathAndQuery, ct);
+            if (ok) return result!;
+        }
+    }
 
+    /// <summary>Vraća Ok = false ako ključ više nije upotrebljiv danas i treba probati sledeći.</summary>
+    async Task<(bool Ok, T? Result)> SendAsync<T>(PropLineOptions o, string key, string pathAndQuery, CancellationToken ct)
+    {
         using var req = new HttpRequestMessage(HttpMethod.Get, o.BaseUrl.TrimEnd('/') + pathAndQuery);
-        req.Headers.Add("X-API-Key", o.ApiKey);
+        req.Headers.Add("X-API-Key", key);
         using var resp = await http.SendAsync(req, ct);
 
-        await quota.RecordHeadersAsync(
+        await quota.RecordHeadersAsync(key,
             HeaderInt(resp, "X-Daily-Remaining"),
             HeaderInt(resp, "X-Daily-Limit"),
             HeaderInt(resp, "X-Daily-Used"), ct);
@@ -113,15 +148,25 @@ public class PropLineClient(HttpClient http, IOptionsMonitor<PropLineOptions> op
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (resp.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            if (body.Contains("daily_limit_exceeded")) await quota.MarkExhaustedAsync(ct);
+            if (body.Contains("daily_limit_exceeded"))
+            {
+                await quota.MarkExhaustedAsync(key, ct);
+                return (false, default);
+            }
             throw new PropLineQuotaException($"PropLine 429: {Trim(body)}");
+        }
+        if (resp.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            log.LogWarning("PropLine je odbio ključ br. {Number} (401), ne koristi se do reseta.", o.AllKeys.ToList().IndexOf(key) + 1);
+            await quota.MarkExhaustedAsync(key, ct);
+            return (false, default);
         }
         if (!resp.IsSuccessStatusCode)
         {
             log.LogWarning("PropLine {Status} za {Path}: {Body}", (int)resp.StatusCode, pathAndQuery, Trim(body));
             throw new HttpRequestException($"PropLine {(int)resp.StatusCode}: {Trim(body)}", null, resp.StatusCode);
         }
-        return JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Prazan odgovor PropLine.");
+        return (true, JsonSerializer.Deserialize<T>(body, Json) ?? throw new InvalidDataException("Prazan odgovor PropLine."));
     }
 
     static int? HeaderInt(HttpResponseMessage r, string name) =>

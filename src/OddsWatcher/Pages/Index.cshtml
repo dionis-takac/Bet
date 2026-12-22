@@ -32,6 +32,13 @@
             <div class="text-muted small">PropLine pozivi danas (UTC)</div>
             <div class="fs-3 fw-semibold">@Model.Quota.Used / @Model.Quota.Limit</div>
             <div class="small">Preostalo: <b>@Model.Quota.Remaining</b> · reset @Local(Model.Quota.ResetUtc)</div>
+            @if (Model.Quota.Keys.Count > 1)
+            {
+                foreach (var k in Model.Quota.Keys)
+                {
+                    <div class="small text-muted">Ključ @k.Number: @k.Used / @k.Limit (preostalo @k.Remaining)</div>
+                }
+            }
         </div></div>
     </div>
     <div class="col-md-3">

@@ -40,7 +40,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, QuotaManager quota,
         var until = now.AddHours(S.LookaheadHours);
         var leagues = await db.Leagues.AsNoTracking().ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var matches = await db.Matches.AsNoTracking()
-            .Where(m => m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
+            .Where(m => m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
             .OrderBy(m => m.CommenceTimeUtc).Take(300).ToListAsync(ct);
         var ids = matches.Select(m => m.Id).ToList();
         var odds = await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct);

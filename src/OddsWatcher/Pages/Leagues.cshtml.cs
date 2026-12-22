@@ -20,7 +20,7 @@ public class LeaguesModel(IDbContextFactory<AppDbContext> dbf, WatcherEngine eng
         var now = DateTime.UtcNow;
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
         var until = now.AddHours(s.LookaheadHours);
-        var counts = await db.Matches.Where(m => m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
+        var counts = await db.Matches.Where(m => m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
             .GroupBy(m => m.SportKey).Select(g => new { g.Key, C = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.C, ct);
         var leagues = await db.Leagues.AsNoTracking().ToListAsync(ct);
         foreach (var l in leagues

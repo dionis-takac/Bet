@@ -60,7 +60,7 @@ public class WatcherEngine(
             if (limitLocal <= local) limitLocal = limitLocal.AddDays(1);
             var limitUtc = TimeHelper.ToUtc(limitLocal, tz);
             var enabledKeys = await EnabledKeysAsync(db, ct);
-            var early = await db.Matches.AnyAsync(m => enabledKeys.Contains(m.SportKey) && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= limitUtc, ct);
+            var early = await db.Matches.AnyAsync(m => enabledKeys.Contains(m.SportKey) && m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= limitUtc, ct);
             if (!early) return Join(notes, "noćna pauza – nema mečeva pre " + s.QuietUnlessKickoffBeforeHour + "h, 0 poziva");
         }
 
@@ -155,7 +155,10 @@ public class WatcherEngine(
                 continue;
             }
 
-            foreach (var e in events.Where(e => e.IsOutright != true && e.CommenceTime.ToUniversalTime() > now && e.CommenceTime.ToUniversalTime() <= horizon))
+            foreach (var e in events.Where(e => HasStarted(e, now)))
+                await MarkStartedAsync(db, e.Id, now, "po rasporedu", ct);
+
+            foreach (var e in events.Where(e => e.IsOutright != true && !HasStarted(e, now) && e.CommenceTime.ToUniversalTime() <= horizon))
             {
                 await UpsertMatchAsync(db, e, now, ct);
                 found++;
@@ -177,9 +180,24 @@ public class WatcherEngine(
         m.SportKey = e.SportKey;
         m.HomeTeam = e.HomeTeam;
         m.AwayTeam = e.AwayTeam;
-        m.CommenceTimeUtc = e.CommenceTime.ToUniversalTime();
+        var start = e.CommenceTime.ToUniversalTime();
+        if (start > m.CommenceTimeUtc) m.StartedUtc = null; // meč je pomeren za kasnije
+        m.CommenceTimeUtc = start;
         m.LastSeenUtc = now;
         return m;
+    }
+
+    // ---------------------------------------------------------------- detekcija početka meča
+    static bool HasStarted(PlEvent e, DateTime now) => e.Live == true || e.CommenceTime.ToUniversalTime() <= now;
+
+    /// <summary>Označava poznat meč kao započet: više se ne upisuju kvote i ne šalju alarmi.</summary>
+    async Task MarkStartedAsync(AppDbContext db, string matchId, DateTime now, string reason, CancellationToken ct)
+    {
+        var m = await db.Matches.FindAsync([matchId], ct);
+        if (m is null || m.StartedUtc is not null) return;
+        m.StartedUtc = now;
+        if (m.CommenceTimeUtc > now)
+            state.Add($"Meč je počeo ranije ({reason}), prekidam praćenje: {m.HomeTeam} – {m.AwayTeam}");
     }
 
     // ---------------------------------------------------------------- budžet i kvote
@@ -195,7 +213,7 @@ public class WatcherEngine(
         var until = now.AddHours(s.LookaheadHours);
 
         var upcoming = await db.Matches
-            .Where(m => keys.Contains(m.SportKey) && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
+            .Where(m => keys.Contains(m.SportKey) && m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
             .GroupBy(m => m.SportKey)
             .Select(g => new { Key = g.Key, Next = g.Min(x => x.CommenceTimeUtc), Count = g.Count() })
             .ToListAsync(ct);
@@ -220,7 +238,10 @@ public class WatcherEngine(
             if (!TimeHelper.InHourRange(TimeHelper.ToLocal(t, tz).Hour, s.QuietFromHour, s.QuietToHour)) cyclesLeft++;
         cyclesLeft = Math.Max(1, cyclesLeft);
 
-        var oddsBudget = Math.Max(0, q.Remaining - scheduleReserve - s.SafetyReserveCalls);
+        // Tempo se računa po prvom ključu, da rezervni ne bi ubrzao potrošnju; tek kad prvi nema više budžeta, računaju se i rezervni.
+        int BudgetFrom(int remaining) => Math.Max(0, remaining - scheduleReserve - s.SafetyReserveCalls);
+        var oddsBudget = BudgetFrom(q.Keys.FirstOrDefault()?.Remaining ?? 0);
+        if (oddsBudget == 0) oddsBudget = BudgetFrom(q.Remaining);
         var perCycle = (double)oddsBudget / cyclesLeft;
 
         var minGap = interval - TimeSpan.FromSeconds(30);
@@ -286,19 +307,27 @@ public class WatcherEngine(
             foreach (var e in data)
             {
                 var start = e.CommenceTime.ToUniversalTime();
-                if (e.IsOutright == true || e.Live == true || start <= now || start > until) continue;
-                events++;
+                if (e.IsOutright == true) continue;
+                if (HasStarted(e, now))
+                {
+                    await MarkStartedAsync(db, e.Id, now, "PropLine", ct);
+                    continue;
+                }
+                if (start > until) continue;
                 var match = await UpsertMatchAsync(db, e, now, ct);
-                changes += await StoreOddsAsync(db, match, e, s, now, ct);
+                if (match.StartedUtc is not null) continue;
+
+                var existing = await db.OddsCurrent.Where(o => o.MatchId == match.Id).ToListAsync(ct);
+                events++;
+                changes += StoreOdds(db, existing, match, e, s, now);
             }
             await db.SaveChangesAsync(ct);
         }
         return $"kvote: {calls} poziva ({plan.CallsPerCycle:0.00}/ciklus), {events} mečeva, {changes} promena";
     }
 
-    async Task<int> StoreOddsAsync(AppDbContext db, Match match, PlEvent e, AppSettings s, DateTime now, CancellationToken ct)
+    static int StoreOdds(AppDbContext db, List<OddsCurrent> existing, Match match, PlEvent e, AppSettings s, DateTime now)
     {
-        var existing = await db.OddsCurrent.Where(o => o.MatchId == match.Id).ToListAsync(ct);
         var changes = 0;
         foreach (var bm in e.Bookmakers ?? [])
         {
@@ -373,6 +402,6 @@ public class WatcherEngine(
         await db.OddsCurrent.Where(o => oldIds.Contains(o.MatchId)).ExecuteDeleteAsync(ct);
         await db.OddsSnapshots.Where(o => o.CapturedUtc < Now.AddDays(-30)).ExecuteDeleteAsync(ct);
         await db.Matches.Where(m => m.CommenceTimeUtc < old).ExecuteDeleteAsync(ct);
-        await db.ApiUsage.Where(u => u.DateUtc < DateOnly.FromDateTime(Now.AddDays(-60))).ExecuteDeleteAsync(ct);
+        await db.ApiKeyUsage.Where(u => u.DateUtc < DateOnly.FromDateTime(Now.AddDays(-60))).ExecuteDeleteAsync(ct);
     }
 }

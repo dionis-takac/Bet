@@ -9,7 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OddsCurrent> OddsCurrent => Set<OddsCurrent>();
     public DbSet<OddsSnapshot> OddsSnapshots => Set<OddsSnapshot>();
     public DbSet<AlertSent> AlertsSent => Set<AlertSent>();
-    public DbSet<ApiUsage> ApiUsage => Set<ApiUsage>();
+    public DbSet<ApiKeyUsage> ApiKeyUsage => Set<ApiKeyUsage>();
     public DbSet<AppSettings> Settings => Set<AppSettings>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -35,7 +35,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             b.Entity<AlertSent>().Property(p).HasPrecision(8, 3);
         b.Entity<AlertSent>().Property(x => x.ChangePct).HasPrecision(6, 2);
 
-        b.Entity<ApiUsage>().HasKey(x => x.DateUtc);
+        b.Entity<ApiKeyUsage>().HasKey(x => new { x.DateUtc, x.KeyId });
 
         b.Entity<AppSettings>().Property(x => x.GoalsLine).HasPrecision(4, 2);
         b.Entity<AppSettings>().Property(x => x.MinDomesticEvPct).HasPrecision(6, 2);
