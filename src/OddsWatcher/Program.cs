@@ -93,6 +93,22 @@ using (var scope = app.Services.CreateScope())
 
         IF COL_LENGTH('Settings', 'PulseMonthlyCalls') IS NULL
         ALTER TABLE [Settings] ADD [PulseMonthlyCalls] int NOT NULL DEFAULT 500;
+
+        IF COL_LENGTH('Settings', 'TrackBasketball') IS NULL
+        ALTER TABLE [Settings] ADD [TrackBasketball] bit NOT NULL DEFAULT 1, [TrackTennis] bit NOT NULL DEFAULT 1;
+
+        IF COL_LENGTH('Settings', 'EarlyStats') IS NULL
+        ALTER TABLE [Settings] ADD [EarlyStats] bit NOT NULL DEFAULT 1, [EarlyMinEvPct] decimal(6,2) NOT NULL DEFAULT 10, [EarlyWindowHours] int NOT NULL DEFAULT 3;
+
+        IF COL_LENGTH('ValueBets', 'Kind') IS NULL
+        ALTER TABLE [ValueBets] ADD [Kind] int NOT NULL DEFAULT 0;
+        """);
+    // Isti ishod može da bude zabeležen i rano i kao alarm, pa stari jedinstveni indeks bez vrste mora da se zameni.
+    await db.Database.ExecuteSqlRawAsync("""
+        IF INDEXPROPERTY(OBJECT_ID('ValueBets'), 'IX_ValueBets_MatchId_Market_Selection_Kind', 'IndexID') IS NULL
+        CREATE UNIQUE INDEX [IX_ValueBets_MatchId_Market_Selection_Kind] ON [ValueBets] ([MatchId], [Market], [Selection], [Kind]);
+        IF INDEXPROPERTY(OBJECT_ID('ValueBets'), 'IX_ValueBets_MatchId_Market_Selection', 'IndexID') IS NOT NULL
+        DROP INDEX [IX_ValueBets_MatchId_Market_Selection] ON [ValueBets];
         """);
 }
 

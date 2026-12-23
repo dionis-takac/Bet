@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace OddsWatcher.Data;
 
-/// <summary>Fudbalska liga; služi samo za naziv.</summary>
+/// <summary>Liga; služi samo za naziv.</summary>
 public class League
 {
     public int Id { get; set; }
@@ -30,7 +30,7 @@ public class OddsCurrent
 {
     [MaxLength(100)] public string MatchId { get; set; } = "";
     [MaxLength(50)] public string Bookmaker { get; set; } = "";
-    /// <summary>"1X2" ili "OU" (golovi 0-2 / 3+).</summary>
+    /// <summary>"1X2", "OU" (golovi 0-2 / 3+) ili "ML" (pobednik u košarci i tenisu).</summary>
     [MaxLength(10)] public string Market { get; set; } = "";
     /// <summary>"1","X","2" ili "U" (0-2), "O" (3+).</summary>
     [MaxLength(5)] public string Selection { get; set; } = "";
@@ -74,6 +74,9 @@ public class AlertSent
     public bool Delivered { get; set; }
 }
 
+/// <summary>Po kom pravilu je opklada zabeležena: kao alarm ili rano (bez alarma).</summary>
+public enum BetKind { Alarm = 0, Early = 1 }
+
 public enum BetResult { Pending = 0, Won = 1, Lost = 2, Void = 3 }
 
 /// <summary>Zamišljena opklada za statistiku. Podaci o meču su kopirani jer se stari mečevi brišu.</summary>
@@ -89,6 +92,7 @@ public class ValueBet
     [MaxLength(10)] public string Market { get; set; } = "";
     [MaxLength(5)] public string Selection { get; set; } = "";
     public decimal? Point { get; set; }
+    public BetKind Kind { get; set; }
     public DateTime FoundUtc { get; set; }
     /// <summary>Pinnacle otvaranje, pa Pinnacle i domaća kvota u trenutku pronalaska.</summary>
     public decimal OpeningPrice { get; set; }
@@ -139,6 +143,8 @@ public class AppSettings
     public bool Track1X2 { get; set; } = true;
     public bool TrackGoals { get; set; } = true;
     public decimal GoalsLine { get; set; } = 2.5m;
+    public bool TrackBasketball { get; set; } = true;
+    public bool TrackTennis { get; set; } = true;
 
     // Alarm
     /// <summary>Koliko % Mozzart kvota mora da bude iznad Pinnacle kvote bez marže.</summary>
@@ -149,6 +155,11 @@ public class AppSettings
     public int AlertWindowHours { get; set; } = 1;
     /// <summary>Ignoriši kvote veće od ovoga (autsajderi prave šum).</summary>
     public decimal MaxOddsToTrack { get; set; } = 8m;
+
+    // Rano praćenje, samo za statistiku (bez alarma): od EarlyWindowHours do AlertWindowHours pre meča
+    public bool EarlyStats { get; set; } = true;
+    public decimal EarlyMinEvPct { get; set; } = 10m;
+    public int EarlyWindowHours { get; set; } = 3;
 
     // PulseScore
     /// <summary>Najviše poziva mesečno (besplatno 500, Starter 30.000).</summary>

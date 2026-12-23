@@ -23,6 +23,8 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         if (S.MinDomesticEvPct <= 0) ModelState.AddModelError("S.MinDomesticEvPct", "Unesi koliko % iznad fer kvote, npr. 5");
         if (S.HoldMinutes is < 0 or > 120) ModelState.AddModelError("S.HoldMinutes", "Trajanje: 0–120 min");
         if (S.AlertWindowHours is < 1 or > 12) ModelState.AddModelError("S.AlertWindowHours", "Poslednjih sati: 1–12");
+        if (S.EarlyStats && S.EarlyMinEvPct <= 0) ModelState.AddModelError("S.EarlyMinEvPct", "Rano praćenje: unesi koliko % iznad fer kvote");
+        if (S.EarlyStats && (S.EarlyWindowHours <= S.AlertWindowHours || S.EarlyWindowHours > 12)) ModelState.AddModelError("S.EarlyWindowHours", "Rano praćenje: više sati nego za alarm, najviše 12");
         if (S.PollIntervalMinutes < 1) ModelState.AddModelError("S.PollIntervalMinutes", "Min 1 minut");
         if (S.PulseMonthlyCalls < 0) ModelState.AddModelError("S.PulseMonthlyCalls", "0 ili više");
         if (S.LookaheadHours is < 1 or > 72) ModelState.AddModelError("S.LookaheadHours", "1–72 h");

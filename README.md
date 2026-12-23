@@ -1,7 +1,11 @@
 # OddsWatcher
 
 .NET 10 aplikacija koja pred početak meča poredi **Mozzart** kvote sa **Pinnacle** kvotama i šalje **Telegram** poruku kad Mozzart plaća više nego što ishod vredi.
-Kvote uzima sa PulseScore API-ja (Pinnacle preko **PS3838**, koji ima iste kvote) i čuva ih u SQL Server bazi. Ishodi: **1 / X / 2** i **golovi 0-2 / 3+**, sve lige koje imaju obe kladionice.
+Kvote uzima sa PulseScore API-ja (Pinnacle preko **PS3838**, koji ima iste kvote) i čuva ih u SQL Server bazi. Prate se sve lige koje imaju obe kladionice:
+
+- **fudbal**: 1 / X / 2 i golovi 0-2 / 3+
+- **košarka**: samo pobednik sa produžecima (poene i hendikep Mozzart računa bez produžetaka, a Pinnacle sa njima, pa nisu uporedivi)
+- **tenis**: pobednik meča. Vremena početka su često okvirna, a pravila za predaju meča mogu da se razlikuju između kladionica.
 
 ## Pokretanje
 
@@ -31,13 +35,14 @@ Nalog servisa mora imati pristup SQL bazi.
 3. Do početka je najviše N sati (podrazumevano 1) i najmanje 5 minuta.
 4. Ako je podešeno trajanje, uslov mora toliko da potraje. Posle restarta čekanje kreće ispočetka.
 
-Poruka stiže jednom po ishodu i sadrži najmanju kvotu po kojoj se igra. Ista granica se vidi i na stranici „Pregled“.
+Poruka stiže najviše jednom po meču, za ishod koji je najviše iznad fer kvote, i sadrži najmanju kvotu po kojoj se igra. Ista granica se vidi i na stranici „Pregled“.
 
 ## Kvote i potrošnja poziva
 
-- 1 poziv = jedna kladionica i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana (najviše 6) koliko treba da se pokrije period alarma.
+- 1 poziv = jedna kladionica, jedan sport i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana (najviše 6) koliko treba da se pokrije period alarma.
+- Svaki sport ima svoj raspored i može da se isključi u Podešavanjima.
 - Poziva se na svaki ciklus (podrazumevano 5 min), ali samo dok neki zajednički meč počinje u tom periodu; inače miruje do sledećeg, najviše 3 h. Noću nema poziva.
-- Isti meč se prepoznaje po vremenu (do 20 min razlike) i imenima timova. Par sa jako različitim kvotama se odbacuje.
+- Isti meč se prepoznaje po vremenu (do 20 min razlike, tenis do 3 h) i imenima timova. Par sa jako različitim kvotama se odbacuje.
 - Koriste se samo kvote iz poslednjeg preuzimanja: meč koji nestane sa spiska ili ima zaključanu kvotu ne daje alarm.
 - Pozivi se broje po mesecu. Kad se limit potroši ili servis ne radi, **alarmi ne stižu**, a na „Pregledu“ stoji upozorenje.
 - Brzina je ograničena po kladionici (besplatno 1/s, Starter 1/min); aplikacija sama čeka po zaglavljima odgovora.
@@ -45,8 +50,10 @@ Poruka stiže jednom po ishodu i sadrži najmanju kvotu po kojoj se igra. Ista g
 ## Statistika
 
 Stranica „Statistika“ pokazuje da li bi se igra isplatila, bez pravog novca. Svaki ishod se beleži jednom, po istom pravilu kao alarm.
+Posebna kartica „Rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10% iznad fer, od 3 h do 1 h pre meča. Kvote za to se uzimaju na oko 15 min i troše dodatne pozive; isključuje se u Podešavanjima.
 Rezultat se uzima oko 2 h i 15 min posle početka (1 poziv po meču), a meč bez pouzdanog rezultata se posle 5 h poništava.
 To je poslednji rezultat koji je PulseScore video uživo: na proveri je u oko 9% mečeva ishod bio pogrešan zbog kasnog gola.
+U košarci se priznaje samo razlika od bar 4 poena pri kraju, a teniski mečevi se poništavaju jer PulseScore ne daje konačnog pobednika (završna kvota se i dalje beleži).
 
 ## Napomene
 

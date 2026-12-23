@@ -3,17 +3,29 @@
 @{
     ViewData["Title"] = "Statistika";
     var t = Model.Total;
+    var ulog = Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
     string Money(decimal units) => (units * Model.Ulog).ToString("+#,0;-#,0;0");
     string Pct(double v) => v.ToString("+0.0;-0.0;0.0") + "%";
     string Color(double v) => v > 0 ? "up" : v < 0 ? "down" : "";
     string Local(DateTime utc) => TimeHelper.ToLocal(utc, Model.Tz).ToString("dd.MM HH:mm");
 }
 
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Alarm ? "active" : "")" asp-page="/Stats" asp-route-Ulog="@ulog" asp-route-Vrsta="Alarm">Alarm (poslednjih @Model.S.AlertWindowHours h)</a></li>
+    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Early ? "active" : "")" asp-page="/Stats" asp-route-Ulog="@ulog" asp-route-Vrsta="Early">Rano (@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma)</a></li>
+</ul>
 <h5>Da li se igra isplati?</h5>
 <p class="text-muted">
-    Beleži se kad je Mozzart kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže)@(Model.S.HoldMinutes > 0 ? $" i to potraje bar {Model.S.HoldMinutes} min" : ""), u poslednjih @Model.S.AlertWindowHours h pre meča.
+    @if (Model.Vrsta == BetKind.Early)
+    {
+        <text>Beleži se kad je Mozzart kvota bar @Model.S.EarlyMinEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže), između @Model.S.EarlyWindowHours h i @Model.S.AlertWindowHours h pre meča. <b>Za ovo ne stiže Telegram poruka.</b> @(Model.S.EarlyStats ? "" : "Trenutno je isključeno.")</text>
+    }
+    else
+    {
+    <text>Beleži se kad je Mozzart kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže)@(Model.S.HoldMinutes > 0 ? $" i to potraje bar {Model.S.HoldMinutes} min" : ""), u poslednjih @Model.S.AlertWindowHours h pre meča. Isto pravilo kao za alarm.</text>
+    }
     Računa se kao da je na svaki takav ishod uložen isti iznos, po kvoti iz trenutka kad je pronađen.
-    Pravilo je isto kao za alarm i menja se u <a href="/Settings">Podešavanjima</a>.
+    Pravila se menjaju u <a href="/Settings">Podešavanjima</a>.
 </p>
 
 @if (t.Count == 0)
@@ -33,6 +45,7 @@ else
             <div class="text-muted small">Zarada / gubitak</div>
             <div class="fs-3 fw-semibold @Color((double)t.Profit)">@Money(t.Profit)</div>
             <form method="get" class="d-flex align-items-center gap-2 small">
+                <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
                 <label for="ulog">Ulog</label>
                 <input id="ulog" name="Ulog" type="number" min="1" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" class="form-control form-control-sm" style="max-width: 7rem" />
                 <button class="btn btn-sm btn-outline-secondary">Izračunaj</button>
@@ -98,6 +111,7 @@ else
             <td>
                 <form method="post" asp-page-handler="Exclude">
                     <input type="hidden" name="id" value="@b.Id" />
+                    <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
                     <input type="hidden" name="Ulog" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" />
                     <button class="btn btn-sm btn-outline-secondary" title="Npr. ako je kvota bila uživo ili pogrešna">@(b.Excluded ? "Vrati" : "Izbaci")</button>
                 </form>

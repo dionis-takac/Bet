@@ -11,8 +11,13 @@
         .odds { font-variant-numeric: tabular-nums; white-space: nowrap; }
         .down { color: #b42318; font-weight: 600; }
         .up { color: #067647; }
-        /* Domaća kvota veća od Pinnacle – mora da se vidi na prvi pogled */
-        .dom-plus { font-weight: 700; border-radius: 4px; padding: 1px 4px; } /* boja se računa po procentu (Index.cshtml) */
+        /* Uslov za alarm je ispunjen – mora da se vidi na prvi pogled */
+        .table .cell-play, .cell-play { background: #c9f0da; box-shadow: inset 0 0 0 3px #087443; }
+        .ev { border-radius: 4px; padding: 1px 5px; font-weight: 600; }
+        .table .cell-early, .cell-early { background: #fff3c4; color: #7a4d00; }
+        .row-play > td { background: #e3f6ec; border-top: 2px solid #087443; border-bottom: 2px solid #087443; }
+        .tag-play { display: inline-block; background: #087443; color: #fff; font-weight: 700; border-radius: 4px; padding: 1px 8px; margin-top: 2px; } .tag-early { font-weight: 600; }
+        td:not(.cell-play):not(.cell-early) > .min { color: #6c757d; }
         .down-soft { color: #b42318; }
         .hint { cursor: help; }
         .small-log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; max-height: 300px; overflow: auto; }
@@ -37,5 +42,6 @@
     }
     @RenderBody()
 </main>
+@await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

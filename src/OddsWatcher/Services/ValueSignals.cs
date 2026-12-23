@@ -20,36 +20,44 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
 
     /// <summary>Signali iz poslednjeg ciklusa.</summary>
     public IReadOnlyList<ValueSignal> Current { get; private set; } = [];
+    /// <summary>Ranije pre meča i sa većim pragom; samo za statistiku, bez alarma.</summary>
+    public IReadOnlyList<ValueSignal> Early { get; private set; } = [];
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
     public async Task UpdateAsync(AppDbContext db, AppSettings s, CancellationToken ct)
     {
         Current = [];
+        Early = [];
         Waiting = 0;
-        if (!pulse.Active || s.MinDomesticEvPct <= 0) { _since = []; return; }
+        var fetched = Sport.All.Where(x => pulse.LastFetchUtc(x) is not null).ToDictionary(x => x, x => pulse.LastFetchUtc(x)!.Value);
+        if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) { _since = []; return; }
 
         var now = clock.GetUtcNow().UtcDateTime;
         // Vreme preuzimanja, a ne ciklusa: bez novih kvota čekanje ne odmiče, a kvote van poslednjeg spiska se ne koriste.
-        var at = pulse.LastFetchUtc;
+        var oldest = fetched.Values.Min();
         var rows = await (from o in db.OddsCurrent
                           join m in db.Matches on o.MatchId equals m.Id
                           where (o.Bookmaker == PulseScoreService.SharpKey || o.Bookmaker == PulseScoreService.MozzartKey)
-                                && o.LastSeenUtc >= at && m.CommenceTimeUtc > now
+                                && o.LastSeenUtc >= oldest && m.CommenceTimeUtc > now
                           select new { o, m }).ToListAsync(ct);
 
         var since = new Dictionary<(string, string, string), DateTime>();
         var held = new List<ValueSignal>();
+        var early = new List<ValueSignal>();
         foreach (var g in rows.GroupBy(x => (x.o.MatchId, x.o.Market)))
         {
             var m = g.First().m;
-            var sharp = g.Where(x => x.o.Bookmaker == PulseScoreService.SharpKey).Select(x => x.o).ToList();
+            if (!fetched.TryGetValue(Sport.Of(m.SportKey), out var at)) continue;
+            var sharp = g.Where(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == PulseScoreService.SharpKey).Select(x => x.o).ToList();
             foreach (var o in sharp.Where(o => o.Price <= s.MaxOddsToTrack))
             {
-                var dom = g.FirstOrDefault(x => x.o.Bookmaker == PulseScoreService.MozzartKey && x.o.Selection == o.Selection)?.o;
+                var dom = g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == PulseScoreService.MozzartKey && x.o.Selection == o.Selection)?.o;
                 if (dom is null || FairPrice(sharp, o.Selection, o.Market) is not decimal fair) continue;
                 if (fair < o.Price) continue; // zbir ispod 100%: kvote su uhvaćene usred promene
                 var ev = (dom.Price / fair - 1m) * 100m;
+                if (s.EarlyStats && ev >= s.EarlyMinEvPct && m.CommenceTimeUtc > now.AddHours(s.AlertWindowHours) && m.CommenceTimeUtc <= now.AddHours(s.EarlyWindowHours))
+                    early.Add(new ValueSignal(o, dom, m, fair, ev, at));
                 if (ev < s.MinDomesticEvPct) continue;
 
                 var key = (o.MatchId, o.Market, o.Selection);
@@ -60,6 +68,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         }
         _since = since; // ishodi koji više ne ispunjavaju uslov kreću ispočetka
         Current = held;
+        Early = early;
         Waiting = since.Count - held.Count;
     }
 

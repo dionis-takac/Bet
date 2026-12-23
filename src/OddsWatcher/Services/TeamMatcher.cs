@@ -7,7 +7,6 @@ namespace OddsWatcher.Services;
 /// <summary>Prepoznaje isti meč kod dve kladionice: vreme početka + slična imena timova.</summary>
 public static partial class TeamMatcher
 {
-    static readonly TimeSpan MaxTimeDiff = TimeSpan.FromMinutes(20);
     const double MinTeam = 0.5, MinSum = 1.5;
 
     static readonly HashSet<string> Noise =
@@ -16,17 +15,17 @@ public static partial class TeamMatcher
     public record Team2(string League, string Home, string Away, DateTime StartUtc);
 
     /// <summary>Uparuje pohlepno, od najsličnijih; svaki meč se koristi najviše jednom.</summary>
-    public static List<(A A, B B)> Pair<A, B>(IEnumerable<A> left, Func<A, Team2> l, IEnumerable<B> right, Func<B, Team2> r)
+    public static List<(A A, B B)> Pair<A, B>(IEnumerable<A> left, Func<A, Team2> l, IEnumerable<B> right, Func<B, Team2> r, TimeSpan maxTimeDiff, bool people = false)
         where A : class where B : class
     {
-        var rights = right.Select(b => (Item: b, Key: Prepare(r(b)))).ToList();
+        var rights = right.Select(b => (Item: b, Key: Prepare(r(b), people))).ToList();
         var found = new List<(double Score, A A, B B)>();
         foreach (var a in left)
         {
-            var x = Prepare(l(a));
+            var x = Prepare(l(a), people);
             foreach (var (b, y) in rights)
             {
-                if ((x.Start - y.Start).Duration() > MaxTimeDiff || x.Tag != y.Tag) continue;
+                if ((x.Start - y.Start).Duration() > maxTimeDiff || x.Tag != y.Tag) continue;
                 var h = Similarity(x.Home, y.Home);
                 if (h < MinTeam) continue;
                 var w = Similarity(x.Away, y.Away);
@@ -48,7 +47,10 @@ public static partial class TeamMatcher
 
     record Key(string Home, string Away, string Tag, DateTime Start);
 
-    static Key Prepare(Team2 t) => new(Normalize(t.Home), Normalize(t.Away), Tag($"{t.League} {t.Home} {t.Away}"), t.StartUtc);
+    static Key Prepare(Team2 t, bool people) => new(Name(t.Home, people), Name(t.Away, people), people ? "" : Tag($"{t.League} {t.Home} {t.Away}"), t.StartUtc);
+
+    /// <summary>"Novak Djokovic" i "Djokovic Novak" postaju isto.</summary>
+    static string Name(string s, bool people) => people ? string.Join(' ', Normalize(s).Split(' ').Order(StringComparer.Ordinal)) : Normalize(s);
 
     /// <summary>Žene i mlađe kategorije imaju ista imena timova, pa oznaka mora da se poklopi.</summary>
     static string Tag(string s) =>

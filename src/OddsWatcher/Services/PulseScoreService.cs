@@ -22,6 +22,8 @@ public record PsClock(int? Minute, string? Period);
 public record PsSettlement(string? State, bool? Final);
 public record PsResult(string EventId, PsScore? Score, PsClock? MatchClock, PsSettlement? Settlement);
 
+public class MonthlyLimitException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// Kvote sa PulseScore-a: PS3838 (isto što i Pinnacle) i Mozzart.
 /// Jedan poziv = jedna kladionica i 30 mečeva iz svih liga, poređanih po početku, pa se uzima samo ono što počinje uskoro.
@@ -37,6 +39,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     const int PageSize = 30, MaxPages = 6;
     /// <summary>Kvota koja miruje se kod njih potvrđuje na ~15 min; starije od ovoga se ne koristi.</summary>
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
+    /// <summary>Koliko često se uzimaju i mečevi za rano praćenje; ređe, jer to troši dodatne strane.</summary>
+    static readonly TimeSpan WideInterval = TimeSpan.FromMinutes(14);
     static readonly TimeSpan MaxIdle = TimeSpan.FromHours(3);
     /// <summary>Veća razlika u verovatnoći znači da verovatno nije isti meč.</summary>
     const decimal MaxProbabilityGap = 0.15m;
@@ -44,14 +48,22 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly Dictionary<string, DateTime> _notBefore = [];
     static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(10);
-    DateTime _nextDueUtc, _retryUtc;
 
-    /// <summary>Da li je poslednje preuzimanje uspelo.</summary>
-    public bool Active { get; private set; }
-    /// <summary>Kvote starije od poslednjeg preuzimanja se ne koriste: meč je nestao sa spiska ili je kvota zaključana.</summary>
-    public DateTime LastFetchUtc { get; private set; }
-    public DateTime NextFetchUtc => Active ? _nextDueUtc : _retryUtc;
-    public string? LastError { get; private set; }
+    /// <summary>Svaki sport se preuzima po svom rasporedu, da miran sport ne troši pozive.</summary>
+    class SportState { public bool Active; public DateTime LastFetchUtc, NextDueUtc, RetryUtc, NextWideUtc; public string? Error; }
+    readonly Dictionary<Sport, SportState> _states = Sport.All.ToDictionary(x => x, _ => new SportState());
+
+    /// <summary>
+    /// Vreme poslednjeg uspelog preuzimanja sporta, null ako trenutno ne radi. Kvote starije od njega se ne koriste:
+    /// meč je nestao sa spiska ili je kvota zaključana.
+    /// </summary>
+    public DateTime? LastFetchUtc(Sport sport) => _states[sport] is { Active: true } x ? x.LastFetchUtc : null;
+    public DateTime NextFetchUtc => _states.Values.Where(x => x.Active || x.Error is not null)
+        .Select(x => x.Active ? x.NextDueUtc : x.RetryUtc).DefaultIfEmpty(DateTime.MinValue).Min();
+    public string? LastError => _states.Where(x => x.Value.Error is not null).Select(x => $"{x.Key.Name}: {x.Value.Error}").FirstOrDefault();
+
+    static bool Enabled(Sport sport, AppSettings s) =>
+        sport == Sport.Football ? s.Track1X2 || s.TrackGoals : sport == Sport.Basketball ? s.TrackBasketball : s.TrackTennis;
 
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -65,55 +77,75 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
 
     public async Task<string> RefreshAsync(AppDbContext db, AppSettings s, CancellationToken ct)
     {
-        if (Now < (Active ? _nextDueUtc : _retryUtc)) return "";
+        var notes = new List<string>();
+        foreach (var sport in Sport.All)
+        {
+            if (!Enabled(sport, s)) { _states[sport] = new(); continue; }
+            notes.Add(await RefreshAsync(db, sport, _states[sport], s, ct));
+        }
+        return string.Join(" | ", notes.Where(n => n != ""));
+    }
+
+    async Task<string> RefreshAsync(AppDbContext db, Sport sport, SportState state, AppSettings s, CancellationToken ct)
+    {
+        if (!s.EarlyStats) state.NextWideUtc = default;
+        var firstWide = s.EarlyStats && state.NextWideUtc == default; // tek uključeno
+        if (Now < (state.Active ? state.NextDueUtc : state.RetryUtc) && !(state.Active && firstWide)) return "";
 
         var window = TimeSpan.FromHours(s.AlertWindowHours);
+        var early = TimeSpan.FromHours(Math.Max(s.EarlyWindowHours, s.AlertWindowHours));
+        var wide = s.EarlyStats && Now >= state.NextWideUtc;
         try
         {
             var started = Now;
-            var until = started + window;
-            var a = FetchUpcomingAsync(SharpKey, until, s, ct);
-            var b = FetchUpcomingAsync("mozzart", until, s, ct);
+            var until = started + (wide ? early : window);
+            var a = FetchUpcomingAsync(SharpKey, sport, until, s, ct);
+            var b = FetchUpcomingAsync("mozzart", sport, until, s, ct);
             await Task.WhenAll(a, b);
             var (sharp, mozzart) = (await a, await b);
 
-            var pairs = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key).ToList();
-            var changes = await StoreAsync(db, s, pairs, started, ct);
+            TeamMatcher.Team2 Key(PsEvent e) => new(e.League, e.Home, e.Away, e.StartTime.ToUniversalTime());
+            var pairs = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key, sport.MaxTimeDiff, sport.People).ToList();
+            var changes = await StoreAsync(db, sport, s, pairs, started, ct);
 
             // Sledeće preuzimanje: odmah ako neki zajednički meč uskoro počinje, inače tek kad uđe u period.
             var now = Now;
             var first = pairs.Select(p => p.A.StartTime.ToUniversalTime()).Where(t => t > now).DefaultIfEmpty(DateTime.MaxValue).Min();
             var horizon = new[] { first, sharp.CoveredUntil, mozzart.CoveredUntil }.Min();
-            var next = horizon > now + MaxIdle + window ? now + MaxIdle : horizon - window;
-            _nextDueUtc = next > now ? next : now;
-            LastFetchUtc = started;
-            Active = true;
-            LastError = null;
-            return $"PulseScore: {sharp.Calls + mozzart.Calls} poziva, {pairs.Count} zajedničkih mečeva, {changes} promena"
+            DateTime Due(TimeSpan w) => horizon > now + MaxIdle + w ? now + MaxIdle : horizon - w;
+            var next = Due(window);
+            if (wide) state.NextWideUtc = Due(early) is var d && d > started + WideInterval ? d : started + WideInterval;
+            if (s.EarlyStats && state.NextWideUtc < next) next = state.NextWideUtc;
+            state.NextDueUtc = next > now ? next : now;
+            state.LastFetchUtc = started;
+            state.Active = true;
+            state.Error = null;
+            return $"{sport.Name}: {sharp.Calls + mozzart.Calls} poziva, {pairs.Count} zajedničkih mečeva, {changes} promena"
                  + (next > now ? $", sledeće {TimeHelper.ToLocal(next, TimeHelper.Zone(s.TimeZoneId)):HH:mm}" : "");
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Active = false;
-            LastError = ex.Message;
-            _retryUtc = Now + RetryAfterError;
-            log.LogWarning("PulseScore: {Message}", ex.Message);
-            return $"PulseScore nije dostupan: {ex.Message}";
+            db.ChangeTracker.Clear(); // neuspeo upis ovog sporta ne sme da obori ostale
+            state.Active = false;
+            // Potrošen limit se proverava u svakom ciklusu (ne šalje poziv), da preuzimanje krene čim se limit poveća.
+            var limit = ex is MonthlyLimitException;
+            state.Error = limit ? null : ex.Message;
+            state.RetryUtc = limit ? Now : Now + RetryAfterError;
+            log.LogWarning("PulseScore {Sport}: {Message}", sport.Name, ex.Message);
+            return $"{sport.Name}: PulseScore nije dostupan: {ex.Message}";
         }
     }
-
-    static TeamMatcher.Team2 Key(PsEvent e) => new(e.League, e.Home, e.Away, e.StartTime.ToUniversalTime());
 
     // ---------------------------------------------------------------- preuzimanje
     record Listing(List<PsEvent> Events, DateTime CoveredUntil, int Calls);
 
     /// <summary>Strane redom dok se ne pokrije sve što počinje do <paramref name="until"/>.</summary>
-    async Task<Listing> FetchUpcomingAsync(string book, DateTime until, AppSettings s, CancellationToken ct)
+    async Task<Listing> FetchUpcomingAsync(string book, Sport sport, DateTime until, AppSettings s, CancellationToken ct)
     {
         var events = new List<PsEvent>();
         for (var page = 1; ; page++)
         {
-            var r = await GetAsync<PsPage>(book, $"/api/{book}/soccer/events?page={page}&limit={PageSize}", s, ct)
+            var r = await GetAsync<PsPage>(book, $"/api/{book}/{sport.Path}/events?page={page}&limit={PageSize}", s, ct)
                 ?? throw new InvalidDataException("prazan odgovor");
             var list = r.Events ?? [];
             events.AddRange(list);
@@ -166,7 +198,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         {
             await using var db = await dbf.CreateDbContextAsync(ct);
             if (await CallsThisMonthAsync(db, ct) >= s.PulseMonthlyCalls)
-                throw new InvalidOperationException($"mesečni limit od {s.PulseMonthlyCalls} poziva je potrošen");
+                throw new MonthlyLimitException($"mesečni limit od {s.PulseMonthlyCalls} poziva je potrošen");
             var today = DateOnly.FromDateTime(Now);
             var u = await db.ApiKeyUsage.FindAsync([today, UsageKey], ct);
             if (u is null) db.ApiKeyUsage.Add(u = new ApiKeyUsage { DateUtc = today, KeyId = UsageKey });
@@ -181,10 +213,10 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         r.Headers.TryGetValues(name, out var v) && int.TryParse(v.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
 
     // ---------------------------------------------------------------- upis
-    async Task<int> StoreAsync(AppDbContext db, AppSettings s, List<(PsEvent A, PsEvent B)> pairs, DateTime now, CancellationToken ct)
+    async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<(PsEvent A, PsEvent B)> pairs, DateTime now, CancellationToken ct)
     {
         var usable = pairs.Where(p => p.A.Live != true && p.B.Live != true && p.A.StartTime.ToUniversalTime() > now && p.B.StartTime.ToUniversalTime() > now
-                                      && p.A.StartTime.ToUniversalTime() <= now.AddHours(s.LookaheadHours) && Plausible(p.A, p.B)).ToList();
+                                      && p.A.StartTime.ToUniversalTime() <= now.AddHours(s.LookaheadHours) && Plausible(sport, p.A, p.B)).ToList();
         if (usable.Count == 0) return 0;
 
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
@@ -194,21 +226,21 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             var id = Prefix + sharp.EventId;
             var m = await db.Matches.FindAsync([id], ct);
             if (m is null)
-                db.Matches.Add(m = new Match { Id = id, SportKey = await LeagueKeyAsync(db, titles, sharp.League, ct), HomeTeam = sharp.Home, AwayTeam = sharp.Away });
+                db.Matches.Add(m = new Match { Id = id, SportKey = await LeagueKeyAsync(db, titles, sport, sharp.League, ct), HomeTeam = sharp.Home, AwayTeam = sharp.Away });
             m.CommenceTimeUtc = sharp.StartTime.ToUniversalTime();
             m.LastSeenUtc = now;
 
             var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == SharpKey || o.Bookmaker == MozzartKey)).ToListAsync(ct);
-            changes += Store(db, existing, m.Id, SharpKey, sharp, s, now) + Store(db, existing, m.Id, MozzartKey, mozzart, s, now);
+            changes += Store(db, existing, m.Id, SharpKey, sport, sharp, s, now) + Store(db, existing, m.Id, MozzartKey, sport, mozzart, s, now);
         }
         await db.SaveChangesAsync(ct);
         return changes;
     }
 
     /// <summary>Liga se upisuje samo zbog naziva.</summary>
-    static async Task<string> LeagueKeyAsync(AppDbContext db, Dictionary<string, string> titles, string league, CancellationToken ct)
+    static async Task<string> LeagueKeyAsync(AppDbContext db, Dictionary<string, string> titles, Sport sport, string league, CancellationToken ct)
     {
-        var key = Prefix + league;
+        var key = sport.LeaguePrefix + league;
         if (key.Length > 100) key = key[..100];
         if (titles.TryAdd(key, league))
         {
@@ -218,11 +250,11 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return key;
     }
 
-    static int Store(AppDbContext db, List<OddsCurrent> existing, string matchId, string book, PsEvent e, AppSettings s, DateTime now)
+    static int Store(AppDbContext db, List<OddsCurrent> existing, string matchId, string book, Sport sport, PsEvent e, AppSettings s, DateTime now)
     {
         if (e.UpdatedAt?.ToUniversalTime() < now - MaxAge) return 0;
         var changes = 0;
-        foreach (var (market, sel, point, price) in Prices(e, s))
+        foreach (var (market, sel, point, price) in Prices(sport, e, s))
         {
             var cur = existing.FirstOrDefault(o => o.Bookmaker == book && o.Market == market && o.Selection == sel);
             if (cur is null)
@@ -239,9 +271,16 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     }
 
     /// <summary>Samo tržišta na kojima su svi ishodi otvoreni.</summary>
-    static IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> Prices(PsEvent e, AppSettings s)
+    static IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> Prices(Sport sport, PsEvent e, AppSettings s)
     {
-        if (s.Track1X2 && Open(e, "MATCH_RESULT", null, "HOME", "DRAW", "AWAY") is { } r)
+        if (!sport.ThreeWay)
+        {
+            if (Winner(sport, e) is not { } w) yield break;
+            yield return (WatcherEngine.MarketWinner, "1", null, w[0]);
+            yield return (WatcherEngine.MarketWinner, "2", null, w[1]);
+            yield break;
+        }
+        if (s.Track1X2 && Winner(sport, e) is { } r)
         {
             yield return (WatcherEngine.Market1X2, "1", null, r[0]);
             yield return (WatcherEngine.Market1X2, "X", null, r[1]);
@@ -254,6 +293,11 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         }
     }
 
+    /// <summary>Bez nerešenog se uzima samo tržište koje ga ni nema (Mozzart za košarku ima i 1/X/2 bez produžetaka).</summary>
+    static decimal[]? Winner(Sport sport, PsEvent e) => sport.ThreeWay
+        ? Open(e, "MATCH_RESULT", null, "HOME", "DRAW", "AWAY")
+        : Open(e with { Markets = e.Markets?.Where(m => m.Selections?.Any(x => x.CanonicalOutcome == "DRAW") != true).ToList() }, "MATCH_RESULT", null, "HOME", "AWAY");
+
     static decimal[]? Open(PsEvent e, string market, decimal? line, params string[] outcomes)
     {
         foreach (var m in e.Markets ?? [])
@@ -265,9 +309,9 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return null;
     }
 
-    static bool Plausible(PsEvent a, PsEvent b)
+    static bool Plausible(Sport sport, PsEvent a, PsEvent b)
     {
-        if (Open(a, "MATCH_RESULT", null, "HOME", "DRAW", "AWAY") is not { } x || Open(b, "MATCH_RESULT", null, "HOME", "DRAW", "AWAY") is not { } y) return true;
+        if (Winner(sport, a) is not { } x || Winner(sport, b) is not { } y) return true;
         var (sx, sy) = (x.Sum(o => 1m / o), y.Sum(o => 1m / o));
         return x.Zip(y).All(z => Math.Abs(1m / z.First / sx - 1m / z.Second / sy) <= MaxProbabilityGap);
     }
@@ -275,13 +319,19 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     // ---------------------------------------------------------------- rezultat
     /// <summary>
     /// Rezultat meča (1 poziv); null ako nije dostupan ili nije pouzdan.
-    /// PulseScore čuva poslednji viđeni rezultat uživo, pa kasni gol ponekad nedostaje.
+    /// Zajednički spisak rezultata (20 po strani) namerno se ne koristi: vikendom su mečevi rasuti po mnogo strana, pa ne štedi pozive.
+    /// PulseScore čuva poslednji viđeni rezultat uživo, pa kasni gol ponekad nedostaje. Kod košarke se zato priznaje
+    /// samo razlika od bar 4 poena u poslednja 2 minuta. Za tenis pobednik ne može da se utvrdi (viđen je samo tok setova).
     /// </summary>
-    public async Task<(int Home, int Away)?> GetResultAsync(string matchId, AppSettings s, CancellationToken ct)
+    public async Task<(int Home, int Away)?> GetResultAsync(string matchId, Sport sport, AppSettings s, CancellationToken ct)
     {
-        if (!matchId.StartsWith(Prefix, StringComparison.Ordinal)) return null;
+        if (sport == Sport.Tennis || !matchId.StartsWith(Prefix, StringComparison.Ordinal)) return null;
         var r = await GetAsync<PsResult>(SharpKey, $"/api/{SharpKey}/results/events/{Uri.EscapeDataString(matchId[Prefix.Length..])}", s, ct);
-        var done = r?.Settlement?.Final == true || r is { Settlement.State: "unresolved", MatchClock: { Period: "2H", Minute: >= 40 } };
-        return done && int.TryParse(r!.Score?.Home, out var h) && int.TryParse(r.Score?.Away, out var a) ? (h, a) : null;
+        if (!int.TryParse(r?.Score?.Home, out var h) || !int.TryParse(r?.Score?.Away, out var a)) return null;
+        var last = r.Settlement?.State == "unresolved" ? r.MatchClock : null;
+        var done = r.Settlement?.Final == true || (sport == Sport.Basketball
+            ? last is { Period: "Q4" or "H2" or "OT", Minute: <= 2 } && Math.Abs(h - a) >= 4 // minut je preostalo vreme
+            : last is { Period: "2H", Minute: >= 40 });
+        return done ? (h, a) : null;
     }
 }

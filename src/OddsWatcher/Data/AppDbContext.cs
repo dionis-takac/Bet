@@ -36,7 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             b.Entity<AlertSent>().Property(p).HasPrecision(8, 3);
         b.Entity<AlertSent>().Property(x => x.ChangePct).HasPrecision(6, 2);
 
-        b.Entity<ValueBet>().HasIndex(x => new { x.MatchId, x.Market, x.Selection }).IsUnique();
+        b.Entity<ValueBet>().HasIndex(x => new { x.MatchId, x.Market, x.Selection, x.Kind }).IsUnique();
         foreach (var p in new[] { nameof(ValueBet.OpeningPrice), nameof(ValueBet.SharpPrice), nameof(ValueBet.DomesticPrice), nameof(ValueBet.FairPrice), nameof(ValueBet.ClosingSharp), nameof(ValueBet.ClosingFair) })
             b.Entity<ValueBet>().Property(p).HasPrecision(8, 3);
         foreach (var p in new[] { nameof(ValueBet.Point), nameof(ValueBet.DropPct), nameof(ValueBet.EdgePct) })
@@ -46,6 +46,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         b.Entity<AppSettings>().Property(x => x.GoalsLine).HasPrecision(4, 2);
         b.Entity<AppSettings>().Property(x => x.MinDomesticEvPct).HasPrecision(6, 2);
+        b.Entity<AppSettings>().Property(x => x.EarlyMinEvPct).HasPrecision(6, 2);
         b.Entity<AppSettings>().Property(x => x.MaxOddsToTrack).HasPrecision(6, 2);
         b.Entity<AppSettings>().HasData(new AppSettings { Id = 1 });
     }

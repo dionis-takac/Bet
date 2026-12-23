@@ -4,19 +4,22 @@
     ViewData["Title"] = "Pregled";
     string Local(DateTime? utc) => utc is null ? "–" : TimeHelper.ToLocal(utc.Value, Model.Tz).ToString("dd.MM. HH:mm:ss");
 
-    // Što je veći plus domaće kvote, to je zelena jača: ~0% svetlo zelena, 10%+ tamno zelena sa belim slovima.
+    // Što je Mozzart više iznad fer kvote, to je zelena jača: ~0% svetla, 12%+ tamna sa belim slovima.
     string PlusStyle(decimal pct)
     {
-        var t = (double)Math.Clamp(pct / 10m, 0m, 1m);
-        var light = 90 - t * 58;        // 90% → 32% lightness
-        var sat = 60 + t * 15;          // 60% → 75% saturation
-        var text = light < 55 ? "#ffffff" : "#05603a";
+        var t = (double)Math.Clamp(pct / 12m, 0m, 1m);
+        var light = 88 - t * 62;
         return string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"background: hsl(145, {sat:0}%, {light:0}%); color: {text};");
+            $"background: hsl(145, {55 + t * 25:0}%, {light:0}%); color: {(light < 36 ? "#fff" : "#04331f")};");
     }
+
 }
 
-@if (Model.Pulse.LastError is string err)
+@if (Model.PulseCalls >= Model.S.PulseMonthlyCalls)
+{
+    <div class="alert alert-danger"><b>Alarmi trenutno ne stižu:</b> mesečni limit od @Model.S.PulseMonthlyCalls poziva je potrošen. Ako imaš veći paket, povećaj limit u <a href="/Settings">Podešavanjima</a>.</div>
+}
+else if (Model.Pulse.LastError is string err)
 {
     <div class="alert alert-danger"><b>PulseScore ne radi, alarmi trenutno ne stižu:</b> @err</div>
 }
@@ -61,7 +64,10 @@
 </div>
 
 <h5>Zajednički mečevi u narednih @Model.S.LookaheadHours h <small class="text-muted">— gore: Pinnacle · sredina: Mozzart (% iznad fer kvote) · dole: najmanja Mozzart kvota za igru</small></h5>
-<p class="small text-muted">Kvote se osvežavaju tek kad meč uđe u poslednjih @Model.S.AlertWindowHours h; pre toga mogu da budu stare (pređi mišem preko kvote).</p>
+<p class="small text-muted">Kvote se osvežavaju tek kad meč uđe u poslednjih @Model.S.AlertWindowHours h; pre toga mogu da budu stare (pređi mišem preko kvote).
+    <span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču ·
+    <span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h ·
+    <span class="ev" style="@PlusStyle(1)">+1%</span> <span class="ev" style="@PlusStyle(6)">+6%</span> <span class="ev" style="@PlusStyle(12)">+12%</span> koliko je Mozzart iznad fer kvote, jača boja = veći plus. Strana se sama osvežava posle svakog preuzimanja.</p>
 <div class="table-responsive">
 <table class="table table-sm table-hover bg-white">
     <thead class="table-light">
@@ -73,32 +79,39 @@
     <tbody>
     @foreach (var r in Model.Rows)
     {
-        <tr>
+        var play = IndexModel.Columns.Any(c => Model.MarkOf(r, c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel) == IndexModel.Mark.Play);
+        <tr class="@(play ? "row-play" : "")">
             <td class="odds">@r.KickoffLocal.ToString("dd.MM HH:mm")</td>
-            <td class="small">@r.League</td>
+            <td class="small">@r.Sport.Icon @r.League</td>
             <td>@r.Match.HomeTeam – @r.Match.AwayTeam</td>
             @foreach (var c in IndexModel.Columns)
             {
-                var key = c.Market + c.Sel;
-                <td class="odds text-center small">
+                var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
+                var key = market + c.Sel;
+                var mark = Model.MarkOf(r, market, c.Sel);
+                <td class="odds text-center small @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
                     @if (r.Sharp.TryGetValue(key, out var p))
                     {
                         <span class="hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</span>
                     }
                     else { <span class="text-muted">–</span> }
                     <br />
-                    @{ var min = r.MinPrice(c.Market, c.Sel, Model.S.MinDomesticEvPct); }
+                    @{ var stale = r.Stale(market, c.Sel); var min = stale ? null : r.MinPrice(market, c.Sel, Model.S.MinDomesticEvPct); }
                     @if (r.Domestic.TryGetValue(key, out var d))
                     {
-                        var ev = min is null ? (decimal?)null : (d.Price / ValueSignals.FairPrice(r.Sharp.Values.Where(o => o.Market == c.Market).ToList(), c.Sel, c.Market)!.Value - 1m) * 100m;
-                        <span class="hint @(ev > 0 ? "dom-plus" : "")" style="@(ev > 0 ? PlusStyle(ev.Value) : null)"
+                        var ev = r.Ev(market, c.Sel);
+                        <span class="hint"
                               title="Mozzart&#10;Prva preuzeta: @d.OpeningPrice.ToString("0.00") (@Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)">
-                            @d.Price.ToString("0.00") @(ev is null ? "" : $"({ev.Value:+0.0;-0.0;0.0}%)")
+                            <b>@d.Price.ToString("0.00")</b>
+                            @if (ev is { } e) { <span class="ev" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
                         </span>
                     }
                     else { <span class="text-muted">–</span> }
                     <br />
-                    <span class="text-muted">@(min is null ? "" : $"od {min.Value:0.00}")</span>
+                    <span class="min">@(min is null ? "" : $"od {min.Value:0.00}")</span>
+                    @if (stale) { <span class="min hint" title="Jedna kladionica više ne nudi ovaj ishod, pa kvote ne mogu da se porede.&#10;Vreme poslednje provere vidiš prelaskom preko kvote.">zastarelo</span> }
+                    @if (mark == IndexModel.Mark.Play) { <div class="tag-play">✔ IGRAJ</div> }
+                    @if (mark == IndexModel.Mark.Early) { <div class="tag-early">rano</div> }
                 </td>
             }
         </tr>
@@ -115,3 +128,27 @@
 <div class="bg-white border p-2 small-log">
     @foreach (var l in Model.State.Log) { <div>@l</div> }
 </div>
+
+@section Scripts {
+<script>
+    // Kad server završi ciklus, zameni sadržaj bez skakanja na vrh strane.
+    let version = "@Model.Version", busy = false;
+    async function check() {
+        if (busy || document.hidden) return;
+        busy = true;
+        try {
+            const v = await (await fetch("/?handler=Version", { cache: "no-store" })).text();
+            if (/^\d+$/.test(v) && v !== version) {
+                const r = await fetch("/", { cache: "no-store" });
+                if (r.ok) {
+                    const next = new DOMParser().parseFromString(await r.text(), "text/html").querySelector("main");
+                    if (next) { document.querySelector("main").replaceChildren(...next.childNodes); version = v; }
+                }
+            }
+        } catch { /* aplikacija se možda ponovo pokreće */ }
+        busy = false;
+    }
+    setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+</script>
+}

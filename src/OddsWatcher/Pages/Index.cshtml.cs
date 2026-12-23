@@ -10,13 +10,53 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
 {
     public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic)
     {
+        public Sport Sport => Sport.Of(Match.SportKey);
+
+        public decimal? Fair(string market, string sel) =>
+            ValueSignals.FairPrice(Sharp.Values.Where(o => o.Market == market).ToList(), sel, market);
+
         /// <summary>Najmanja Mozzart kvota po kojoj se igra (fer + traženi %), zaokružena naviše.</summary>
-        public decimal? MinPrice(string market, string sel, decimal minEv)
-        {
-            var fair = ValueSignals.FairPrice(Sharp.Values.Where(o => o.Market == market).ToList(), sel, market);
-            return fair is null ? null : Math.Ceiling(fair.Value * (100m + minEv)) / 100m;
-        }
+        public decimal? MinPrice(string market, string sel, decimal minEv) =>
+            Fair(market, sel) is { } fair ? Math.Ceiling(fair * (100m + minEv)) / 100m : null;
+
+        /// <summary>Jedna kladionica više ne nudi ovaj ishod, pa njena stara kvota ne sme da se poredi sa svežom drugom.</summary>
+        public bool Stale(string market, string sel) =>
+            Sharp.TryGetValue(market + sel, out var p) && Domestic.TryGetValue(market + sel, out var d)
+            && (p.LastSeenUtc - d.LastSeenUtc).Duration() > TimeSpan.FromMinutes(1);
+
+        /// <summary>Koliko je Mozzart iznad fer kvote, u %; null ako kvote nisu iz istog preuzimanja.</summary>
+        public decimal? Ev(string market, string sel) =>
+            !Stale(market, sel) && Domestic.TryGetValue(market + sel, out var d) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
     }
+
+    public enum Mark { None, Early, Play }
+
+    /// <summary>Isti uslovi kao za alarm: dovoljno iznad fer, kvote iz poslednjeg preuzimanja i dovoljno blizu početka.</summary>
+    public Mark MarkOf(Row r, string market, string sel)
+    {
+        var mark = Qualifies(r, market, sel);
+        if (mark != Mark.Play) return mark;
+        // Jedna igra po meču: ona za koju je alarm već poslat, a pre alarma ona sa najvećim plusom.
+        if (_alerted.TryGetValue(r.Match.Id, out var a)) return a == market + sel ? Mark.Play : Mark.None;
+        var best = r.Domestic.Values.Where(d => Qualifies(r, d.Market, d.Selection) == Mark.Play).MaxBy(d => r.Ev(d.Market, d.Selection));
+        return best is not null && best.Market == market && best.Selection == sel ? Mark.Play : Mark.None;
+    }
+
+    Dictionary<string, string> _alerted = [];
+
+    Mark Qualifies(Row r, string market, string sel)
+    {
+        if (r.Ev(market, sel) is not { } ev || ev < S.MinDomesticEvPct) return Mark.None;
+        var (p, d) = (r.Sharp[market + sel], r.Domestic[market + sel]);
+        if (p.Price > S.MaxOddsToTrack || r.Fair(market, sel) < p.Price) return Mark.None;
+        if (pulse.LastFetchUtc(r.Sport) is not { } at || p.LastSeenUtc < at || d.LastSeenUtc < at) return Mark.None;
+        var left = r.Match.CommenceTimeUtc - DateTime.UtcNow;
+        return left < ValueSignals.MinBeforeKickoff ? Mark.None : left <= TimeSpan.FromHours(S.AlertWindowHours) ? Mark.Play : Mark.Early;
+    }
+
+    /// <summary>Menja se posle svakog ciklusa; strana po tome zna kada da se osveži.</summary>
+    public IActionResult OnGetVersion() => Content(Version);
+    public string Version => (state.LastCycleUtc?.Ticks ?? 0).ToString();
 
     public AppSettings S { get; private set; } = new();
     public WatcherState State => state;
@@ -47,6 +87,9 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
             .OrderBy(m => m.CommenceTimeUtc).Take(300).ToListAsync(ct);
         var ids = matches.Select(m => m.Id).ToList();
         var odds = (await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct)).ToLookup(o => (o.MatchId, o.Bookmaker));
+
+        _alerted = (await db.AlertsSent.AsNoTracking().Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0).OrderBy(a => a.SentUtc).ToListAsync(ct))
+            .GroupBy(a => a.MatchId).ToDictionary(g => g.Key, g => g.First().Market + g.First().Selection);
 
         foreach (var m in matches)
             Rows.Add(new Row(m, leagues.GetValueOrDefault(m.SportKey, m.SportKey), TimeHelper.ToLocal(m.CommenceTimeUtc, Tz),

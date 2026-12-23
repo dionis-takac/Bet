@@ -6,7 +6,7 @@ using OddsWatcher.Data;
 
 namespace OddsWatcher.Services;
 
-/// <summary>Šalje Telegram poruku za svaki signal (ValueSignals), jednom po ishodu.</summary>
+/// <summary>Šalje Telegram poruku za signale (ValueSignals), najviše jednu po meču: za ishod sa najvećim plusom.</summary>
 public class AlertService(TelegramNotifier telegram, ValueSignals signals, WatcherState state, TimeProvider clock)
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -18,8 +18,12 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         _ => sel,
     };
 
-    public static string MarketLabel(string market) =>
-        market == WatcherEngine.Market1X2 ? "Konačan ishod" : "Ukupno golova";
+    public static string MarketLabel(string market) => market switch
+    {
+        WatcherEngine.Market1X2 => "Konačan ishod",
+        WatcherEngine.MarketWinner => "Pobednik meča",
+        _ => "Ukupno golova",
+    };
 
     public async Task<string> EvaluateAsync(AppDbContext db, AppSettings s, CancellationToken ct)
     {
@@ -29,16 +33,15 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
 
         var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
         var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0)
-                .Select(a => new { a.MatchId, a.Market, a.Selection }).ToListAsync(ct))
-            .Select(a => (a.MatchId, a.Market, a.Selection)).ToHashSet();
+                .Select(a => a.MatchId).ToListAsync(ct)).ToHashSet();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var tz = TimeHelper.Zone(s.TimeZoneId);
 
         int ok = 0, failed = 0;
-        foreach (var x in signals.Current)
+        foreach (var x in signals.Current.GroupBy(x => x.Match.Id).Select(g => g.MaxBy(x => x.EvPct)!))
         {
             var (o, m) = (x.Sharp, x.Match);
-            if (sent.Contains((o.MatchId, o.Market, o.Selection))) continue;
+            if (sent.Contains(o.MatchId)) continue;
 
             var delivered = await telegram.SendAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz), ct);
             // Ako je Telegram podešen a slanje nije uspelo – ne upisuj, pokušaće ponovo sledećeg ciklusa.
@@ -62,13 +65,15 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         string E(string v) => WebUtility.HtmlEncode(v);
         string F(decimal v) => v.ToString("0.00", Inv);
         var (o, m, dom) = (x.Sharp, x.Match, x.Domestic);
+        var sport = Sport.Of(m.SportKey);
+        var market = o.Market == sport.WinnerMarket ? sport.WinnerLabel : MarketLabel(o.Market);
 
         var sb = new StringBuilder();
         sb.AppendLine($"💰 <b>Mozzart {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote</b>");
         sb.AppendLine($"🏆 {E(league)}");
-        sb.AppendLine($"⚽ <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
+        sb.AppendLine($"{sport.Icon} <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
         sb.AppendLine($"🕒 {TimeHelper.ToLocal(m.CommenceTimeUtc, tz):dd.MM. HH:mm}");
-        sb.AppendLine($"🎯 {MarketLabel(o.Market)}: <b>{SelectionLabel(o.Market, o.Selection)}</b>");
+        sb.AppendLine($"🎯 {market}: <b>{SelectionLabel(o.Market, o.Selection)}</b>{(sport.ThreeWay ? "" : $" ({E(o.Selection == "1" ? m.HomeTeam : m.AwayTeam)})")}");
         sb.AppendLine($"✅ Mozzart: <b>{F(dom.Price)}</b>");
         // Naviše na dve decimale, da zaokruživanje ne spusti granicu ispod uslova
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");

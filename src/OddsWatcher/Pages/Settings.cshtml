@@ -31,12 +31,21 @@
             </div>
             <div class="form-check mb-2">
                 <input asp-for="S.Track1X2" class="form-check-input" />
-                <label class="form-check-label" asp-for="S.Track1X2">Konačan ishod (1 / X / 2)</label>
+                <label class="form-check-label" asp-for="S.Track1X2">Fudbal: konačan ishod (1 / X / 2)</label>
             </div>
             <div class="form-check mb-2">
                 <input asp-for="S.TrackGoals" class="form-check-input" />
-                <label class="form-check-label" asp-for="S.TrackGoals">Golovi 0-2 / 3+</label>
+                <label class="form-check-label" asp-for="S.TrackGoals">Fudbal: golovi 0-2 / 3+</label>
             </div>
+            <div class="form-check mb-2">
+                <input asp-for="S.TrackBasketball" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.TrackBasketball">Košarka: pobednik sa produžecima</label>
+            </div>
+            <div class="form-check mb-2">
+                <input asp-for="S.TrackTennis" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.TrackTennis">Tenis: pobednik meča</label>
+            </div>
+            <div class="form-text mb-3">Svaki sport troši svoje pozive.</div>
             <div class="mb-3">
                 <label class="form-label">Linija golova</label>
                 <input asp-for="S.GoalsLine" type="number" step="0.5" class="form-control" />
@@ -85,7 +94,26 @@
                     <input asp-for="S.LookaheadHours" type="number" class="form-control" />
                 </div>
             </div>
-            <div class="form-text">Besplatno 500 poziva, Starter 30.000. Jedno osvežavanje je obično 2 poziva, a radi se samo dok neki zajednički meč počinje u periodu alarma. Kad se limit potroši, alarmi ne stižu do sledećeg meseca.</div>
+            <div class="form-text">Besplatno 500 poziva, Starter 30.000. Jedno osvežavanje je obično 2 poziva po sportu, a radi se samo dok neki zajednički meč počinje u periodu alarma. Kad se limit potroši, alarmi ne stižu do sledećeg meseca.</div>
+        </div></div>
+
+        <div class="card mb-4"><div class="card-body">
+            <h5 class="card-title">Rano praćenje (samo statistika)</h5>
+            <div class="form-check mb-3">
+                <input asp-for="S.EarlyStats" class="form-check-input" />
+                <label class="form-check-label" asp-for="S.EarlyStats">Beleži i razlike ranije pre meča</label>
+            </div>
+            <div class="row">
+                <div class="col-6 mb-3">
+                    <label class="form-label">Bar koliko % iznad fer kvote</label>
+                    <input asp-for="S.EarlyMinEvPct" type="number" step="0.5" class="form-control" />
+                </div>
+                <div class="col-6 mb-3">
+                    <label class="form-label">Počni koliko sati pre meča</label>
+                    <input asp-for="S.EarlyWindowHours" type="number" min="2" max="12" class="form-control" />
+                </div>
+            </div>
+            <div class="form-text">Traje dok ne počne period alarma. Poruke se ne šalju, a rezultat je na posebnoj kartici u Statistici. Kvote se za ovo uzimaju na oko 15 min, što troši dodatne pozive.</div>
         </div></div>
 
         <div class="card mb-4"><div class="card-body">

@@ -15,6 +15,8 @@ public class WatcherEngine(
 {
     public const string Market1X2 = "1X2";
     public const string MarketGoals = "OU";
+    /// <summary>Pobednik meča bez nerešenog (košarka, tenis).</summary>
+    public const string MarketWinner = "ML";
 
     DateTime _lastCleanupUtc = DateTime.MinValue;
 

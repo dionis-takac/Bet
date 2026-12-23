@@ -4,7 +4,7 @@ using OddsWatcher.Data;
 namespace OddsWatcher.Services;
 
 /// <summary>
-/// Beleži zamišljene opklade za iste signale kao alarm (ValueSignals), prati završnu kvotu do početka meča
+/// Beleži zamišljene opklade za iste signale kao alarm i za rano praćenje (ValueSignals), prati završnu kvotu do početka meča
 /// i posle meča upisuje ishod, da bi se videlo da li se takva igra isplati.
 /// </summary>
 public class ValueBetService(PulseScoreService pulse, ValueSignals signals, WatcherState state, TimeProvider clock)
@@ -28,21 +28,22 @@ public class ValueBetService(PulseScoreService pulse, ValueSignals signals, Watc
 
     async Task<int> RecordAsync(AppDbContext db, CancellationToken ct)
     {
-        var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
+        var found = signals.Current.Select(x => (Signal: x, Kind: BetKind.Alarm)).Concat(signals.Early.Select(x => (Signal: x, Kind: BetKind.Early))).ToList();
+        var ids = found.Select(x => x.Signal.Match.Id).Distinct().ToList();
         if (ids.Count == 0) return 0;
-        var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection }).ToListAsync(ct))
-            .Select(v => (v.MatchId, v.Market, v.Selection)).ToHashSet();
+        var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection, v.Kind }).ToListAsync(ct))
+            .Select(v => (v.MatchId, v.Market, v.Selection, v.Kind)).ToHashSet();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var count = 0;
-        foreach (var x in signals.Current)
+        foreach (var (x, kind) in found)
         {
             var (o, d, m) = (x.Sharp, x.Domestic, x.Match);
-            if (known.Contains((o.MatchId, o.Market, o.Selection))) continue;
+            if (known.Contains((o.MatchId, o.Market, o.Selection, kind))) continue;
             db.ValueBets.Add(new ValueBet
             {
                 MatchId = m.Id, SportKey = m.SportKey, League = titles.GetValueOrDefault(m.SportKey, m.SportKey),
                 HomeTeam = m.HomeTeam, AwayTeam = m.AwayTeam, CommenceTimeUtc = m.CommenceTimeUtc,
-                Market = o.Market, Selection = o.Selection, Point = o.Point, FoundUtc = Now,
+                Market = o.Market, Selection = o.Selection, Point = o.Point, Kind = kind, FoundUtc = Now,
                 OpeningPrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = d.Price, DomesticBookmaker = d.Bookmaker, FairPrice = x.Fair,
                 DropPct = Math.Round((1m - o.Price / o.OpeningPrice) * 100m, 2), EdgePct = Math.Round((d.Price / o.Price - 1m) * 100m, 2),
             });
@@ -85,7 +86,7 @@ public class ValueBetService(PulseScoreService pulse, ValueSignals signals, Watc
             _lastSettleTry[g.Key] = now;
 
             (int Home, int Away)? r;
-            try { r = await pulse.GetResultAsync(g.Key, s, ct); }
+            try { r = await pulse.GetResultAsync(g.Key, Sport.Of(g.First().SportKey), s, ct); }
             catch (Exception ex) when (!ct.IsCancellationRequested) { state.Add($"Statistika: rezultat nije preuzet: {ex.Message}"); continue; }
 
             foreach (var v in g)
@@ -109,6 +110,8 @@ public class ValueBetService(PulseScoreService pulse, ValueSignals signals, Watc
     {
         if (v.Market == WatcherEngine.Market1X2)
             return v.Selection == (home > away ? "1" : home < away ? "2" : "X") ? BetResult.Won : BetResult.Lost;
+        if (v.Market == WatcherEngine.MarketWinner)
+            return home == away ? BetResult.Void : v.Selection == (home > away ? "1" : "2") ? BetResult.Won : BetResult.Lost;
         if (v.Point is not decimal line || home + away == line) return BetResult.Void;
         return home + away > line == (v.Selection == "O") ? BetResult.Won : BetResult.Lost;
     }
