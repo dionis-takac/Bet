@@ -11,6 +11,9 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+    /// <summary>Poslato od početka ciklusa; provera ide i posle svake strane kvota.</summary>
+    public int SentInCycle { get; set; }
+
     public static string SelectionLabel(string market, string sel) => (market, sel) switch
     {
         (WatcherEngine.MarketGoals, "U") => "0-2",
@@ -29,7 +32,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
     {
         if (s.MinDomesticEvPct <= 0) return "alarmi: podesi koliko % iznad fer kvote";
         var waiting = signals.Waiting > 0 ? $", {signals.Waiting} na čekanju" : "";
-        if (signals.Current.Count == 0) return "alarmi: 0" + waiting;
+        if (signals.Current.Count == 0 && SentInCycle == 0) return "alarmi: 0" + waiting;
 
         var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
         var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0)
@@ -37,7 +40,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var tz = TimeHelper.Zone(s.TimeZoneId);
 
-        int ok = 0, failed = 0;
+        var failed = 0;
         foreach (var x in signals.Current.GroupBy(x => x.Match.Id).Select(g => g.MaxBy(x => x.EvPct)!))
         {
             var (o, m) = (x.Sharp, x.Match);
@@ -54,10 +57,10 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
                 ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
             });
             await db.SaveChangesAsync(ct);
-            ok++;
+            SentInCycle++;
             state.Add($"Alarm {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer");
         }
-        return $"alarmi: {ok} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting;
+        return $"alarmi: {SentInCycle} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting;
     }
 
     static string BuildMessage(string league, ValueSignal x, decimal minEv, TimeZoneInfo tz)

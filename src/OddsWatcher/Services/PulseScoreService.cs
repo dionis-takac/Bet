@@ -32,7 +32,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     /// <summary>Prefiks za ID meča i lige.</summary>
     public const string Prefix = "ps:";
     const string UsageKey = "pulsescore";
-    const int PageSize = 30, MaxPages = 6;
+    const int PageSize = 30;
     /// <summary>Kvota koja miruje se kod njih potvrđuje na ~15 min; starije od ovoga se ne koristi.</summary>
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
     /// <summary>Koliko često se uzimaju i mečevi za rano praćenje; ređe, jer to troši dodatne strane.</summary>
@@ -71,18 +71,19 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return await db.ApiKeyUsage.Where(u => u.KeyId == UsageKey && u.DateUtc >= first).SumAsync(u => (int?)u.Calls, ct) ?? 0;
     }
 
-    public async Task<string> RefreshAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    /// <param name="onPage">Poziva se posle svake upisane strane, sa vremenom od kog su kvote sveže.</param>
+    public async Task<string> RefreshAsync(AppDbContext db, AppSettings s, Func<Sport, DateTime, Task> onPage, CancellationToken ct)
     {
         var notes = new List<string>();
         foreach (var sport in Sport.All)
         {
             if (!Enabled(sport, s)) { _states[sport] = new(); continue; }
-            notes.Add(await RefreshAsync(db, sport, _states[sport], s, ct));
+            notes.Add(await RefreshAsync(db, sport, _states[sport], s, onPage, ct));
         }
         return string.Join(" | ", notes.Where(n => n != ""));
     }
 
-    async Task<string> RefreshAsync(AppDbContext db, Sport sport, SportState state, AppSettings s, CancellationToken ct)
+    async Task<string> RefreshAsync(AppDbContext db, Sport sport, SportState state, AppSettings s, Func<Sport, DateTime, Task> onPage, CancellationToken ct)
     {
         if (!s.EarlyStats) state.NextWideUtc = default;
         var firstWide = s.EarlyStats && state.NextWideUtc == default; // tek uključeno
@@ -95,14 +96,21 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         {
             var started = Now;
             var until = started + (wide ? early : window);
-            var a = FetchUpcomingAsync(SharpKey, sport, until, s, ct);
-            var b = FetchUpcomingAsync("mozzart", sport, until, s, ct);
-            await Task.WhenAll(a, b);
-            var (sharp, mozzart) = (await a, await b);
-
+            var sharp = new Listing(SharpKey, sport.MaxPages);
+            var mozzart = new Listing("mozzart", sport.MaxPages);
+            var pairs = new List<(PsEvent A, PsEvent B)>();
+            var stored = new HashSet<(string, string)>();
+            var changes = 0;
             TeamMatcher.Team2 Key(PsEvent e) => new(e.League, e.Home, e.Away, e.StartTime.ToUniversalTime());
-            var pairs = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key, sport.MaxTimeDiff, sport.People).ToList();
-            var changes = await StoreAsync(db, sport, s, pairs, started, ct);
+
+            // Strana po strana: na Starteru je razmak minut, pa se kvote upisuju i proveravaju čim stignu.
+            while (sharp.NeedsMore(until) || mozzart.NeedsMore(until))
+            {
+                await Task.WhenAll(new[] { sharp, mozzart }.Where(x => x.NeedsMore(until)).Select(x => FetchPageAsync(x, sport, s, ct)));
+                pairs = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key, sport.MaxTimeDiff, sport.People);
+                changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add((p.A.EventId, p.B.EventId))).ToList(), started, ct);
+                await onPage(sport, started);
+            }
 
             // Sledeće preuzimanje: odmah ako neki zajednički meč uskoro počinje, inače tek kad uđe u period.
             var now = Now;
@@ -133,25 +141,28 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     }
 
     // ---------------------------------------------------------------- preuzimanje
-    record Listing(List<PsEvent> Events, DateTime CoveredUntil, int Calls);
-
-    /// <summary>Strane redom dok se ne pokrije sve što počinje do <paramref name="until"/>.</summary>
-    async Task<Listing> FetchUpcomingAsync(string book, Sport sport, DateTime until, AppSettings s, CancellationToken ct)
+    /// <summary>Do sada preuzete strane jedne kladionice, poređane po početku meča.</summary>
+    class Listing(string book, int maxPages)
     {
-        var events = new List<PsEvent>();
-        for (var page = 1; ; page++)
+        public string Book => book;
+        public List<PsEvent> Events { get; private set; } = [];
+        public int Calls { get; private set; }
+        public DateTime CoveredUntil { get; private set; } = DateTime.MinValue;
+
+        public void Add(PsPage r)
         {
-            var r = await GetAsync<PsPage>(book, $"/api/{book}/{sport.Path}/events?page={page}&limit={PageSize}", s, ct)
-                ?? throw new InvalidDataException("prazan odgovor");
+            Calls++;
             var list = r.Events ?? [];
-            events.AddRange(list);
-            if (!r.HasNextPage || list.Count == 0) return new(Distinct(events), DateTime.MaxValue, page);
-            var covered = list.Max(e => e.StartTime.ToUniversalTime());
-            if (covered > until || page == MaxPages) return new(Distinct(events), covered, page);
+            Events = Events.Concat(list).DistinctBy(x => x.EventId).ToList();
+            CoveredUntil = !r.HasNextPage || list.Count == 0 ? DateTime.MaxValue : list.Max(e => e.StartTime.ToUniversalTime());
         }
+
+        public bool NeedsMore(DateTime until) => CoveredUntil <= until && Calls < maxPages;
     }
 
-    static List<PsEvent> Distinct(List<PsEvent> e) => e.DistinctBy(x => x.EventId).ToList();
+    async Task FetchPageAsync(Listing x, Sport sport, AppSettings s, CancellationToken ct) =>
+        x.Add(await GetAsync<PsPage>(x.Book, $"/api/{x.Book}/{sport.Path}/events?page={x.Calls + 1}&limit={PageSize}", s, ct)
+            ?? throw new InvalidDataException("prazan odgovor"));
 
     async Task<T?> GetAsync<T>(string book, string path, AppSettings s, CancellationToken ct) where T : class
     {

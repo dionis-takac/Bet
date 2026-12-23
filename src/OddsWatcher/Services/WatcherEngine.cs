@@ -10,6 +10,7 @@ public class WatcherEngine(
     ValueSignals signals,
     AlertService alerts,
     ValueBetService valueBets,
+    WatcherState state,
     TimeProvider clock,
     ILogger<WatcherEngine> log)
 {
@@ -32,7 +33,8 @@ public class WatcherEngine(
         var local = TimeHelper.ToLocal(Now, TimeHelper.Zone(s.TimeZoneId));
         if (!manual && TimeHelper.InHourRange(local.Hour, s.QuietFromHour, s.QuietToHour)) return "Noćna pauza, 0 poziva.";
 
-        var notes = new List<string> { await pulse.RefreshAsync(db, s, ct) };
+        alerts.SentInCycle = valueBets.FoundInCycle = 0;
+        var notes = new List<string> { await pulse.RefreshAsync(db, s, (sport, at) => CheckPageAsync(db, s, sport, at, ct), ct) };
         try
         {
             await signals.UpdateAsync(db, s, ct);
@@ -49,6 +51,23 @@ public class WatcherEngine(
             _lastCleanupUtc = Now;
         }
         return string.Join(" | ", notes.Where(n => !string.IsNullOrWhiteSpace(n)));
+    }
+
+    /// <summary>Alarm i statistika za mečeve koji su upravo stigli, da ne čekaju ostale strane i sportove.</summary>
+    async Task CheckPageAsync(AppDbContext db, AppSettings s, Sport sport, DateTime fetchedUtc, CancellationToken ct)
+    {
+        try
+        {
+            await signals.UpdatePartialAsync(db, s, sport, fetchedUtc, ct);
+            await alerts.EvaluateAsync(db, s, ct);
+            await valueBets.RecordAsync(db, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            db.ChangeTracker.Clear();
+            log.LogError(ex, "Greška u proveri posle strane");
+        }
+        state.LastUpdateUtc = Now;
     }
 
     async Task CleanupAsync(AppDbContext db, CancellationToken ct)

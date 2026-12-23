@@ -54,9 +54,9 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
         return left < ValueSignals.MinBeforeKickoff ? Mark.None : left <= TimeSpan.FromHours(S.AlertWindowHours) ? Mark.Play : Mark.Early;
     }
 
-    /// <summary>Menja se posle svakog ciklusa; strana po tome zna kada da se osveži.</summary>
+    /// <summary>Menja se posle svake preuzete strane i svakog ciklusa; strana po tome zna kada da se osveži.</summary>
     public IActionResult OnGetVersion() => Content(Version);
-    public string Version => (state.LastCycleUtc?.Ticks ?? 0).ToString();
+    public string Version => $"{Math.Max(state.LastCycleUtc?.Ticks ?? 0, state.LastUpdateUtc?.Ticks ?? 0)}";
 
     public AppSettings S { get; private set; } = new();
     public WatcherState State => state;

@@ -16,25 +16,27 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
 
     readonly Dictionary<(Sport, DateOnly), DateTime> _nextSettle = [];
 
+    /// <summary>Zabeleženo od početka ciklusa; provera ide i posle svake strane kvota.</summary>
+    public int FoundInCycle { get; set; }
+
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<string> RunAsync(AppDbContext db, CancellationToken ct)
     {
-        var found = await RecordAsync(db, ct);
+        await RecordAsync(db, ct);
         await UpdateClosingAsync(db, ct);
         var settled = await SettleAsync(db, ct);
-        return found + settled == 0 ? "" : $"statistika: {found} novih, {settled} obračunato";
+        return FoundInCycle + settled == 0 ? "" : $"statistika: {FoundInCycle} novih, {settled} obračunato";
     }
 
-    async Task<int> RecordAsync(AppDbContext db, CancellationToken ct)
+    public async Task RecordAsync(AppDbContext db, CancellationToken ct)
     {
         var found = signals.Current.Select(x => (Signal: x, Kind: BetKind.Alarm)).Concat(signals.Early.Select(x => (Signal: x, Kind: BetKind.Early))).ToList();
         var ids = found.Select(x => x.Signal.Match.Id).Distinct().ToList();
-        if (ids.Count == 0) return 0;
+        if (ids.Count == 0) return;
         var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection, v.Kind }).ToListAsync(ct))
             .Select(v => (v.MatchId, v.Market, v.Selection, v.Kind)).ToHashSet();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
-        var count = 0;
         foreach (var (x, kind) in found)
         {
             var (o, d, m) = (x.Sharp, x.Domestic, x.Match);
@@ -47,10 +49,9 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
                 OpeningPrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = d.Price, DomesticBookmaker = d.Bookmaker, FairPrice = x.Fair,
                 DropPct = Math.Round((1m - o.Price / o.OpeningPrice) * 100m, 2), EdgePct = Math.Round((d.Price / o.Price - 1m) * 100m, 2),
             });
-            count++;
+            FoundInCycle++;
         }
         await db.SaveChangesAsync(ct);
-        return count;
     }
 
     /// <summary>Do početka meča stalno prepisuje poslednju Pinnacle kvotu, pa na kraju ostaje završna.</summary>

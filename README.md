@@ -39,7 +39,7 @@ Poruka stiže najviše jednom po meču, za ishod koji je najviše iznad fer kvot
 
 ## Kvote i potrošnja poziva
 
-- 1 poziv = jedna kladionica, jedan sport i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana (najviše 6) koliko treba da se pokrije period alarma.
+- 1 poziv = jedna kladionica, jedan sport i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana koliko treba da se pokrije period alarma, a najviše 3 za fudbal (90 mečeva) i 1 za košarku (30): prednost imaju mečevi koji pre počinju, ostali dolaze na red kasnije. Kvote se proveravaju i alarm šalje posle svake strane, bez čekanja ostalih strana i sportova.
 - Svaki sport ima svoj raspored i može da se isključi u Podešavanjima.
 - Poziva se na svaki ciklus (podrazumevano 5 min), ali samo dok neki zajednički meč počinje u tom periodu; inače miruje do sledećeg, najviše 3 h. Noću nema poziva.
 - Isti meč se prepoznaje po vremenu (do 20 min razlike, tenis do 3 h) i imenima timova. Par sa jako različitim kvotama se odbacuje.
@@ -50,7 +50,7 @@ Poruka stiže najviše jednom po meču, za ishod koji je najviše iznad fer kvot
 ## Statistika
 
 Stranica „Statistika“ pokazuje da li bi se igra isplatila, bez pravog novca. Svaki ishod se beleži jednom, po istom pravilu kao alarm.
-Posebna kartica „Rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10% iznad fer, od 3 h do 1 h pre meča. Kvote za to se uzimaju na oko 15 min i troše dodatne pozive; isključuje se u Podešavanjima.
+Posebna kartica „Rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10% iznad fer, od 3 h do 1 h pre meča. Kvote za to se uzimaju na oko 15 min i troše dodatne pozive, u okviru istog ograničenja strana; isključuje se u Podešavanjima.
 Konačni rezultati se uzimaju sa LiveScore-a (`ResultsService`), besplatno i bez ključa: jedan zahtev po sportu i danu, od 1 h i 50 min posle početka, pa na 15 min dok meč ne završi. Ne troše PulseScore pozive.
 Za fudbal važi rezultat posle 90 minuta, a za košarku sa produžecima. Meč koji se ne nađe ni posle 24 h se poništava.
 Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na čekanju, a alarmi rade i dalje.

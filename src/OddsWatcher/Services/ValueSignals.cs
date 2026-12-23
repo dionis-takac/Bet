@@ -25,13 +25,23 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
-    public async Task UpdateAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    /// <summary>Posle svake preuzete strane: samo mečevi tog sporta koji su u ovom preuzimanju već stigli.</summary>
+    public Task UpdatePartialAsync(AppDbContext db, AppSettings s, Sport sport, DateTime fetchedUtc, CancellationToken ct) =>
+        UpdateAsync(db, s, new() { [sport] = fetchedUtc }, true, ct);
+
+    public Task UpdateAsync(AppDbContext db, AppSettings s, CancellationToken ct) =>
+        UpdateAsync(db, s, Sport.All.Where(x => pulse.LastFetchUtc(x) is not null).ToDictionary(x => x, x => pulse.LastFetchUtc(x)!.Value), false, ct);
+
+    async Task UpdateAsync(AppDbContext db, AppSettings s, Dictionary<Sport, DateTime> fetched, bool partial, CancellationToken ct)
     {
         Current = [];
         Early = [];
         Waiting = 0;
-        var fetched = Sport.All.Where(x => pulse.LastFetchUtc(x) is not null).ToDictionary(x => x, x => pulse.LastFetchUtc(x)!.Value);
-        if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) { _since = []; return; }
+        if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) 
+        {
+            if (!partial) _since = [];
+            return;
+        }
 
         var now = clock.GetUtcNow().UtcDateTime;
         // Vreme preuzimanja, a ne ciklusa: bez novih kvota čekanje ne odmiče, a kvote van poslednjeg spiska se ne koriste.
@@ -66,7 +76,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                     held.Add(new ValueSignal(o, dom, m, fair, ev, start));
             }
         }
-        _since = since; // ishodi koji više ne ispunjavaju uslov kreću ispočetka
+        if (!partial) _since = since; // ishodi koji više ne ispunjavaju uslov kreću ispočetka
         Current = held;
         Early = early;
         Waiting = since.Count - held.Count;
