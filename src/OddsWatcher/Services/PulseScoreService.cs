@@ -17,10 +17,6 @@ public record PsSelection(string? CanonicalOutcome, decimal? Odds, bool? IsActiv
 public record PsMarket(string? CanonicalMarket, string? Period, decimal? Line, bool? IsActive, List<PsSelection>? Selections);
 public record PsEvent(string EventId, string Home, string Away, string League, DateTime StartTime, bool? Live, DateTime? UpdatedAt, List<PsMarket>? Markets);
 public record PsPage(int Total, bool HasNextPage, List<PsEvent>? Events);
-public record PsScore(string? Home, string? Away);
-public record PsClock(int? Minute, string? Period);
-public record PsSettlement(string? State, bool? Final);
-public record PsResult(string EventId, PsScore? Score, PsClock? MatchClock, PsSettlement? Settlement);
 
 public class MonthlyLimitException(string message) : InvalidOperationException(message);
 
@@ -317,21 +313,4 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     }
 
     // ---------------------------------------------------------------- rezultat
-    /// <summary>
-    /// Rezultat meča (1 poziv); null ako nije dostupan ili nije pouzdan.
-    /// Zajednički spisak rezultata (20 po strani) namerno se ne koristi: vikendom su mečevi rasuti po mnogo strana, pa ne štedi pozive.
-    /// PulseScore čuva poslednji viđeni rezultat uživo, pa kasni gol ponekad nedostaje. Kod košarke se zato priznaje
-    /// samo razlika od bar 4 poena u poslednja 2 minuta. Za tenis pobednik ne može da se utvrdi (viđen je samo tok setova).
-    /// </summary>
-    public async Task<(int Home, int Away)?> GetResultAsync(string matchId, Sport sport, AppSettings s, CancellationToken ct)
-    {
-        if (sport == Sport.Tennis || !matchId.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-        var r = await GetAsync<PsResult>(SharpKey, $"/api/{SharpKey}/results/events/{Uri.EscapeDataString(matchId[Prefix.Length..])}", s, ct);
-        if (!int.TryParse(r?.Score?.Home, out var h) || !int.TryParse(r?.Score?.Away, out var a)) return null;
-        var last = r.Settlement?.State == "unresolved" ? r.MatchClock : null;
-        var done = r.Settlement?.Final == true || (sport == Sport.Basketball
-            ? last is { Period: "Q4" or "H2" or "OT", Minute: <= 2 } && Math.Abs(h - a) >= 4 // minut je preostalo vreme
-            : last is { Period: "2H", Minute: >= 40 });
-        return done ? (h, a) : null;
-    }
 }

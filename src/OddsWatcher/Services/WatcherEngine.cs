@@ -40,7 +40,7 @@ public class WatcherEngine(
         }
         catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u proveri alarma"); notes.Add("alarmi: " + ex.Message); }
 
-        try { notes.Add(await valueBets.RunAsync(db, s, ct)); }
+        try { notes.Add(await valueBets.RunAsync(db, ct)); }
         catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u statistici"); notes.Add("statistika: " + ex.Message); }
 
         if (Now - _lastCleanupUtc > TimeSpan.FromHours(12))

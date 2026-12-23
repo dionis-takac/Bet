@@ -20,6 +20,14 @@ builder.Services.AddHttpClient<TelegramNotifier>(c => c.Timeout = TimeSpan.FromS
 builder.Services.AddHttpClient(nameof(PulseScoreService), c => c.Timeout = TimeSpan.FromSeconds(40))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddSingleton<PulseScoreService>();
+builder.Services.AddHttpClient(nameof(ResultsService), c =>
+    {
+        c.BaseAddress = new Uri("https://prod-public-api.livescore.com/");
+        c.Timeout = TimeSpan.FromSeconds(30);
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
+builder.Services.AddSingleton<ResultsService>();
 builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();

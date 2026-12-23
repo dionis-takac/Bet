@@ -45,6 +45,16 @@ public static partial class TeamMatcher
         return result;
     }
 
+    /// <summary>
+    /// Isto vreme i jedan tim potpuno istog imena: "KCB – Kenya Police" i "Kenya Commercial Bank – Kenya Police".
+    /// Dovoljno za rezultat, jer isti tim ne igra dva meča odjednom; za kvote se koristi samo <see cref="Pair"/>.
+    /// </summary>
+    public static bool SharesTeam(Team2 a, Team2 b, TimeSpan maxTimeDiff)
+    {
+        var (x, y) = (Prepare(a, false), Prepare(b, false));
+        return (x.Start - y.Start).Duration() <= maxTimeDiff && x.Tag == y.Tag && (x.Home == y.Home || x.Away == y.Away);
+    }
+
     record Key(string Home, string Away, string Tag, DateTime Start);
 
     static Key Prepare(Team2 t, bool people) => new(Name(t.Home, people), Name(t.Away, people), people ? "" : Tag($"{t.League} {t.Home} {t.Away}"), t.StartUtc);

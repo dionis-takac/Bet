@@ -7,22 +7,22 @@ namespace OddsWatcher.Services;
 /// Beleži zamišljene opklade za iste signale kao alarm i za rano praćenje (ValueSignals), prati završnu kvotu do početka meča
 /// i posle meča upisuje ishod, da bi se videlo da li se takva igra isplati.
 /// </summary>
-public class ValueBetService(PulseScoreService pulse, ValueSignals signals, WatcherState state, TimeProvider clock)
+public class ValueBetService(ResultsService results, ValueSignals signals, WatcherState state, TimeProvider clock)
 {
     static readonly TimeSpan MaxPriceAge = TimeSpan.FromMinutes(20);
-    static readonly TimeSpan SettleAfter = TimeSpan.FromMinutes(135);
-    static readonly TimeSpan SettleRetry = TimeSpan.FromHours(1);
-    static readonly TimeSpan GiveUp = TimeSpan.FromHours(5);
+    static readonly TimeSpan SettleAfter = TimeSpan.FromMinutes(110);
+    static readonly TimeSpan SettleRetry = TimeSpan.FromMinutes(15);
+    static readonly TimeSpan GiveUp = TimeSpan.FromHours(24);
 
-    readonly Dictionary<string, DateTime> _lastSettleTry = [];
+    readonly Dictionary<(Sport, DateOnly), DateTime> _nextSettle = [];
 
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    public async Task<string> RunAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    public async Task<string> RunAsync(AppDbContext db, CancellationToken ct)
     {
         var found = await RecordAsync(db, ct);
         await UpdateClosingAsync(db, ct);
-        var settled = await SettleAsync(db, s, ct);
+        var settled = await SettleAsync(db, ct);
         return found + settled == 0 ? "" : $"statistika: {found} novih, {settled} obračunato";
     }
 
@@ -74,24 +74,24 @@ public class ValueBetService(PulseScoreService pulse, ValueSignals signals, Watc
         await db.SaveChangesAsync(ct);
     }
 
-    async Task<int> SettleAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    async Task<int> SettleAsync(AppDbContext db, CancellationToken ct)
     {
         var now = Now;
         var limit = now - SettleAfter;
         var due = await db.ValueBets.Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= limit).ToListAsync(ct);
         var count = 0;
-        foreach (var g in due.GroupBy(v => v.MatchId))
+        foreach (var g in due.GroupBy(v => (Sport: Sport.Of(v.SportKey), Day: DateOnly.FromDateTime(v.CommenceTimeUtc))))
         {
-            if (_lastSettleTry.TryGetValue(g.Key, out var last) && now - last < SettleRetry) continue;
-            _lastSettleTry[g.Key] = now;
+            if (_nextSettle.TryGetValue(g.Key, out var next) && now < next) continue;
+            _nextSettle[g.Key] = now + SettleRetry;
 
-            (int Home, int Away)? r;
-            try { r = await pulse.GetResultAsync(g.Key, Sport.Of(g.First().SportKey), s, ct); }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { state.Add($"Statistika: rezultat nije preuzet: {ex.Message}"); continue; }
+            Dictionary<string, (int Home, int Away)> found;
+            try { found = await results.FindAsync(g.Key.Sport, g.Key.Day, g, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { state.Add($"Statistika: rezultati nisu preuzeti: {ex.Message}"); continue; }
 
             foreach (var v in g)
             {
-                if (r is { } x)
+                if (found.TryGetValue(v.MatchId, out var x))
                 {
                     (v.HomeScore, v.AwayScore) = (x.Home, x.Away);
                     v.Result = Outcome(v, x.Home, x.Away);
