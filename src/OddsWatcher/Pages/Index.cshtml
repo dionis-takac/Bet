@@ -16,49 +16,37 @@
     }
 }
 
-@if (!Model.PropLineOk || !Model.TelegramOk || string.IsNullOrWhiteSpace(Model.S.TelegramChatId))
+@if (Model.Pulse.LastError is string err)
+{
+    <div class="alert alert-danger"><b>PulseScore ne radi, alarmi trenutno ne stižu:</b> @err</div>
+}
+@if (!Model.Pulse.IsConfigured || !Model.TelegramOk || string.IsNullOrWhiteSpace(Model.S.TelegramChatId))
 {
     <div class="alert alert-warning">
         <b>Podešavanje nije završeno:</b>
-        @if (!Model.PropLineOk) { <div>• Unesi <code>PropLine:ApiKey</code> (appsettings.json ili <code>dotnet user-secrets</code>).</div> }
+        @if (!Model.Pulse.IsConfigured) { <div>• Unesi <code>PulseScore:ApiKey</code> (<code>dotnet user-secrets</code>).</div> }
         @if (!Model.TelegramOk) { <div>• Unesi <code>Telegram:BotToken</code> (token od @@BotFather).</div> }
         @if (string.IsNullOrWhiteSpace(Model.S.TelegramChatId)) { <div>• Postavi Telegram Chat ID na stranici <a href="/Settings">Podešavanja</a>.</div> }
     </div>
 }
 
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
+    <div class="col-md-4">
         <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">PropLine pozivi danas (UTC)</div>
-            <div class="fs-3 fw-semibold">@Model.Quota.Used / @Model.Quota.Limit</div>
-            <div class="small">Preostalo: <b>@Model.Quota.Remaining</b> · reset @Local(Model.Quota.ResetUtc)</div>
-            @if (Model.Quota.Keys.Count > 1)
-            {
-                foreach (var k in Model.Quota.Keys)
-                {
-                    <div class="small text-muted">Ključ @k.Number: @k.Used / @k.Limit (preostalo @k.Remaining)</div>
-                }
-            }
+            <div class="text-muted small">PulseScore pozivi ovog meseca</div>
+            <div class="fs-3 fw-semibold">@Model.PulseCalls / @Model.S.PulseMonthlyCalls</div>
+            <div class="small">Preostalo: <b>@Math.Max(0, Model.S.PulseMonthlyCalls - Model.PulseCalls)</b></div>
         </div></div>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-4">
         <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">Raspodela budžeta</div>
-            @if (Model.Plan is not null)
-            {
-                <div class="fs-3 fw-semibold">@Model.Plan.CallsPerCycle.ToString("0.00") <span class="fs-6">poziva/ciklus</span></div>
-                <div class="small">Za kvote: @Model.Plan.OddsBudget · ciklusa do reseta: @Model.Plan.CyclesLeft · rezerva za raspored: @Model.Plan.ScheduleReserve</div>
-            }
+            <div class="text-muted small">Alarm</div>
+            <div class="fs-3 fw-semibold">+@Model.S.MinDomesticEvPct.ToString("0.#")% <span class="fs-6">iznad fer kvote</span></div>
+            <div class="small">@Model.S.AlertWindowHours h do 5 min pre meča · Pinnacle najviše @Model.S.MaxOddsToTrack.ToString("0.00")</div>
+            <div class="small">Sledeće preuzimanje kvota: @(Model.Pulse.NextFetchUtc > DateTime.UtcNow ? Local(Model.Pulse.NextFetchUtc) : "u sledećem ciklusu")</div>
         </div></div>
     </div>
-    <div class="col-md-3">
-        <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">Lige</div>
-            <div class="fs-3 fw-semibold">@Model.EnabledLeagues <span class="fs-6">uključeno</span></div>
-            <div class="small">Sa mečevima u narednih @Model.S.LookaheadHours h: <b>@(Model.Plan?.Candidates.Count ?? 0)</b> (na redu za osvežavanje)</div>
-        </div></div>
-    </div>
-    <div class="col-md-3">
+    <div class="col-md-4">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted small">Status @(Model.S.Paused ? "– PAUZIRANO" : "")</div>
             <div class="small">Poslednji ciklus: @Local(Model.State.LastCycleUtc)</div>
@@ -72,23 +60,8 @@
     </div>
 </div>
 
-@if (Model.Plan is { Candidates.Count: > 0 })
-{
-    <details class="mb-4">
-        <summary>Redosled liga za sledeći ciklus (sledećih @Model.Plan.CallsThisCycle se preuzima)</summary>
-        <table class="table table-sm mt-2 bg-white">
-            <thead><tr><th>Liga</th><th>Mečeva</th><th>Prvi meč</th><th>Poslednje preuzimanje</th><th>Skor</th></tr></thead>
-            <tbody>
-            @foreach (var c in Model.Plan.Candidates.Take(25))
-            {
-                <tr><td>@c.League.Title</td><td>@c.MatchCount</td><td>@Local(c.NextKickoffUtc)</td><td>@Local(c.League.LastOddsPollUtc)</td><td>@c.Score.ToString("0")</td></tr>
-            }
-            </tbody>
-        </table>
-    </details>
-}
-
-<h5>Mečevi u narednih @Model.S.LookaheadHours h <small class="text-muted">— gore: Pinnacle otvaranje → sada (%) · dole: @Model.S.DomesticBookmaker (% razlike u odnosu na trenutnu Pinnacle kvotu)</small></h5>
+<h5>Zajednički mečevi u narednih @Model.S.LookaheadHours h <small class="text-muted">— gore: Pinnacle · sredina: Mozzart (% iznad fer kvote) · dole: najmanja Mozzart kvota za igru</small></h5>
+<p class="small text-muted">Kvote se osvežavaju tek kad meč uđe u poslednjih @Model.S.AlertWindowHours h; pre toga mogu da budu stare (pređi mišem preko kvote).</p>
 <div class="table-responsive">
 <table class="table table-sm table-hover bg-white">
     <thead class="table-light">
@@ -110,34 +83,29 @@
                 <td class="odds text-center small">
                     @if (r.Sharp.TryGetValue(key, out var p))
                     {
-                        var ch = p.OpeningPrice > 0 ? (p.Price - p.OpeningPrice) / p.OpeningPrice * 100m : 0;
-                        <span class="hint" title="@Model.S.SharpBookmaker – otvaranje (prva preuzeta kvota)&#10;Preuzeto: @Local(p.OpeningUtc)">@p.OpeningPrice.ToString("0.00")</span><span>→</span><b class="hint" title="@Model.S.SharpBookmaker – trenutna kvota&#10;Poslednja promena: @Local(p.UpdatedUtc)&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</b>
-                        @if (ch != 0) { <span class="@(ch < 0 ? "down" : "up")">(@ch.ToString("+0.0;-0.0")%)</span> }
+                        <span class="hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</span>
                     }
                     else { <span class="text-muted">–</span> }
                     <br />
+                    @{ var min = r.MinPrice(c.Market, c.Sel, Model.S.MinDomesticEvPct); }
                     @if (r.Domestic.TryGetValue(key, out var d))
                     {
-                        var higher = p is not null && d.Price > p.Price;
-                        var plusPct = higher ? (d.Price / p!.Price - 1m) * 100m : 0m;
-                        <span class="hint @(higher ? "dom-plus" : "")" style="@(higher ? PlusStyle(plusPct) : null)"
-                              title="@Model.S.DomesticBookmaker – trenutna kvota (% = razlika u odnosu na trenutnu @Model.S.SharpBookmaker kvotu)&#10;Otvaranje: @d.OpeningPrice.ToString("0.00") (preuzeto @Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)">
-                            <span class="@(higher ? "" : "text-muted")">@d.Price.ToString("0.00")</span>
-                            @if (p is not null && p.Price > 0)
-                            {
-                                var diff = (d.Price / p.Price - 1m) * 100m;
-                                <span class="@(diff < 0 ? "down-soft" : diff == 0 ? "text-muted" : "")">(@diff.ToString("+0.0;-0.0;0.0")%)</span>
-                            }
+                        var ev = min is null ? (decimal?)null : (d.Price / ValueSignals.FairPrice(r.Sharp.Values.Where(o => o.Market == c.Market).ToList(), c.Sel, c.Market)!.Value - 1m) * 100m;
+                        <span class="hint @(ev > 0 ? "dom-plus" : "")" style="@(ev > 0 ? PlusStyle(ev.Value) : null)"
+                              title="Mozzart&#10;Prva preuzeta: @d.OpeningPrice.ToString("0.00") (@Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)">
+                            @d.Price.ToString("0.00") @(ev is null ? "" : $"({ev.Value:+0.0;-0.0;0.0}%)")
                         </span>
                     }
                     else { <span class="text-muted">–</span> }
+                    <br />
+                    <span class="text-muted">@(min is null ? "" : $"od {min.Value:0.00}")</span>
                 </td>
             }
         </tr>
     }
     @if (Model.Rows.Count == 0)
     {
-        <tr><td colspan="8" class="text-muted">Nema mečeva u bazi. Raspored se preuzima automatski (ili klikni „Pokreni sada“).</td></tr>
+        <tr><td colspan="8" class="text-muted">Još nema mečeva. Kvote se preuzimaju automatski (ili klikni „Pokreni sada“).</td></tr>
     }
     </tbody>
 </table>

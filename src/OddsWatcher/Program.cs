@@ -7,18 +7,22 @@ var builder = WebApplication.CreateBuilder(args);
 // Omogućava pokretanje kao Windows servis (sc create ...), a radi i kao obična konzolna aplikacija.
 builder.Host.UseWindowsService(o => o.ServiceName = "OddsWatcher");
 
-builder.Services.Configure<PropLineOptions>(builder.Configuration.GetSection("PropLine"));
 builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection("Telegram"));
+
+builder.Services.Configure<PulseScoreOptions>(builder.Configuration.GetSection("PulseScore"));
 
 builder.Services.AddDbContextFactory<AppDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Db"), sql => sql.EnableRetryOnFailure()));
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<WatcherState>();
-builder.Services.AddSingleton<QuotaManager>();
-builder.Services.AddHttpClient<PropLineClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddHttpClient<TelegramNotifier>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient(nameof(PulseScoreService), c => c.Timeout = TimeSpan.FromSeconds(40))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
+builder.Services.AddSingleton<PulseScoreService>();
+builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
+builder.Services.AddSingleton<ValueBetService>();
 builder.Services.AddSingleton<WatcherEngine>();
 builder.Services.AddHostedService<WatcherWorker>();
 
@@ -43,6 +47,52 @@ using (var scope = app.Services.CreateScope())
             [HeaderLimit] int NULL,
             [UpdatedUtc] datetime2 NOT NULL,
             CONSTRAINT [PK_ApiKeyUsage] PRIMARY KEY ([DateUtc], [KeyId]));
+
+        IF OBJECT_ID('ValueBets') IS NULL
+        BEGIN
+            CREATE TABLE [ValueBets] (
+                [Id] bigint NOT NULL IDENTITY CONSTRAINT [PK_ValueBets] PRIMARY KEY,
+                [MatchId] nvarchar(100) NOT NULL,
+                [SportKey] nvarchar(100) NOT NULL,
+                [League] nvarchar(200) NOT NULL,
+                [HomeTeam] nvarchar(200) NOT NULL,
+                [AwayTeam] nvarchar(200) NOT NULL,
+                [CommenceTimeUtc] datetime2 NOT NULL,
+                [Market] nvarchar(10) NOT NULL,
+                [Selection] nvarchar(5) NOT NULL,
+                [Point] decimal(6,2) NULL,
+                [FoundUtc] datetime2 NOT NULL,
+                [OpeningPrice] decimal(8,3) NOT NULL,
+                [SharpPrice] decimal(8,3) NOT NULL,
+                [DomesticPrice] decimal(8,3) NOT NULL,
+                [DomesticBookmaker] nvarchar(50) NOT NULL,
+                [FairPrice] decimal(8,3) NULL,
+                [DropPct] decimal(6,2) NOT NULL,
+                [EdgePct] decimal(6,2) NOT NULL,
+                [ClosingSharp] decimal(8,3) NULL,
+                [ClosingFair] decimal(8,3) NULL,
+                [HomeScore] int NULL,
+                [AwayScore] int NULL,
+                [Result] int NOT NULL,
+                [SettledUtc] datetime2 NULL,
+                [Excluded] bit NOT NULL);
+            CREATE UNIQUE INDEX [IX_ValueBets_MatchId_Market_Selection] ON [ValueBets] ([MatchId], [Market], [Selection]);
+        END
+
+        IF COL_LENGTH('ValueBets', 'DomesticBookmaker') IS NULL
+        ALTER TABLE [ValueBets] ADD [DomesticBookmaker] nvarchar(50) NOT NULL DEFAULT 'mozzart';
+
+        IF COL_LENGTH('AlertsSent', 'DomesticBookmaker') IS NULL
+        ALTER TABLE [AlertsSent] ADD [DomesticBookmaker] nvarchar(50) NULL;
+
+        IF COL_LENGTH('Settings', 'HoldMinutes') IS NULL
+        ALTER TABLE [Settings] ADD [HoldMinutes] int NOT NULL DEFAULT 0;
+
+        IF COL_LENGTH('Settings', 'AlertWindowHours') IS NULL
+        ALTER TABLE [Settings] ADD [AlertWindowHours] int NOT NULL DEFAULT 1;
+
+        IF COL_LENGTH('Settings', 'PulseMonthlyCalls') IS NULL
+        ALTER TABLE [Settings] ADD [PulseMonthlyCalls] int NOT NULL DEFAULT 500;
         """);
 }
 

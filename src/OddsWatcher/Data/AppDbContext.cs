@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OddsCurrent> OddsCurrent => Set<OddsCurrent>();
     public DbSet<OddsSnapshot> OddsSnapshots => Set<OddsSnapshot>();
     public DbSet<AlertSent> AlertsSent => Set<AlertSent>();
+    public DbSet<ValueBet> ValueBets => Set<ValueBet>();
     public DbSet<ApiKeyUsage> ApiKeyUsage => Set<ApiKeyUsage>();
     public DbSet<AppSettings> Settings => Set<AppSettings>();
 
@@ -35,12 +36,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             b.Entity<AlertSent>().Property(p).HasPrecision(8, 3);
         b.Entity<AlertSent>().Property(x => x.ChangePct).HasPrecision(6, 2);
 
+        b.Entity<ValueBet>().HasIndex(x => new { x.MatchId, x.Market, x.Selection }).IsUnique();
+        foreach (var p in new[] { nameof(ValueBet.OpeningPrice), nameof(ValueBet.SharpPrice), nameof(ValueBet.DomesticPrice), nameof(ValueBet.FairPrice), nameof(ValueBet.ClosingSharp), nameof(ValueBet.ClosingFair) })
+            b.Entity<ValueBet>().Property(p).HasPrecision(8, 3);
+        foreach (var p in new[] { nameof(ValueBet.Point), nameof(ValueBet.DropPct), nameof(ValueBet.EdgePct) })
+            b.Entity<ValueBet>().Property(p).HasPrecision(6, 2);
+
         b.Entity<ApiKeyUsage>().HasKey(x => new { x.DateUtc, x.KeyId });
 
         b.Entity<AppSettings>().Property(x => x.GoalsLine).HasPrecision(4, 2);
         b.Entity<AppSettings>().Property(x => x.MinDomesticEvPct).HasPrecision(6, 2);
         b.Entity<AppSettings>().Property(x => x.MaxOddsToTrack).HasPrecision(6, 2);
-        b.Entity<AppSettings>().Property(x => x.ReferenceMode).HasConversion<int>();
         b.Entity<AppSettings>().HasData(new AppSettings { Id = 1 });
     }
 }

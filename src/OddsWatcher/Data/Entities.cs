@@ -2,22 +2,19 @@ using System.ComponentModel.DataAnnotations;
 
 namespace OddsWatcher.Data;
 
-/// <summary>Fudbalska liga (PropLine sport_key, npr. soccer_epl).</summary>
+/// <summary>Fudbalska liga; služi samo za naziv.</summary>
 public class League
 {
     public int Id { get; set; }
     [MaxLength(100)] public string SportKey { get; set; } = "";
     [MaxLength(200)] public string Title { get; set; } = "";
+    // Kolone iz ranije verzije; ostaju jer su u bazi obavezne.
     public bool Enabled { get; set; }
-    /// <summary>1 = normalan, 2 = visok, 3 = najviši prioritet pri raspodeli poziva.</summary>
     public int Priority { get; set; } = 1;
-    /// <summary>Da li PropLine trenutno nudi ovu ligu (iz /v1/sports).</summary>
-    public bool AvailableInApi { get; set; } = true;
-    public DateTime? LastScheduleSyncUtc { get; set; }
-    public DateTime? LastOddsPollUtc { get; set; }
+    public bool AvailableInApi { get; set; }
 }
 
-/// <summary>Meč (PropLine event).</summary>
+/// <summary>Meč koji imaju i PS3838 i Mozzart.</summary>
 public class Match
 {
     [MaxLength(100)] public string Id { get; set; } = "";
@@ -26,8 +23,6 @@ public class Match
     [MaxLength(200)] public string AwayTeam { get; set; } = "";
     public DateTime CommenceTimeUtc { get; set; }
     public DateTime LastSeenUtc { get; set; }
-    /// <summary>Kad smo otkrili da je meč već počeo (i pre zvaničnog vremena); null = nije počeo.</summary>
-    public DateTime? StartedUtc { get; set; }
 }
 
 /// <summary>Trenutna i početna kvota po (meč, kladionica, tržište, ishod).</summary>
@@ -60,42 +55,75 @@ public class OddsSnapshot
     public DateTime CapturedUtc { get; set; }
 }
 
-/// <summary>Poslata notifikacija (sprečava duplo slanje za isti prag).</summary>
+/// <summary>Poslata notifikacija (sprečava duplo slanje za isti ishod).</summary>
 public class AlertSent
 {
     public long Id { get; set; }
     [MaxLength(100)] public string MatchId { get; set; } = "";
     [MaxLength(10)] public string Market { get; set; } = "";
     [MaxLength(5)] public string Selection { get; set; } = "";
+    /// <summary>Uvek 0; veće vrednosti (i Direction) su stari alarmi na pad kvote.</summary>
     public int ThresholdPct { get; set; }
-    /// <summary>-1 = pad kvote, +1 = rast kvote.</summary>
     public int Direction { get; set; }
     public decimal ReferencePrice { get; set; }
     public decimal SharpPrice { get; set; }
     public decimal? DomesticPrice { get; set; }
+    [MaxLength(50)] public string? DomesticBookmaker { get; set; }
     public decimal ChangePct { get; set; }
     public DateTime SentUtc { get; set; }
     public bool Delivered { get; set; }
 }
 
-/// <summary>Brojač poziva ka PropLine API-ju po UTC danu i API ključu.</summary>
+public enum BetResult { Pending = 0, Won = 1, Lost = 2, Void = 3 }
+
+/// <summary>Zamišljena opklada za statistiku. Podaci o meču su kopirani jer se stari mečevi brišu.</summary>
+public class ValueBet
+{
+    public long Id { get; set; }
+    [MaxLength(100)] public string MatchId { get; set; } = "";
+    [MaxLength(100)] public string SportKey { get; set; } = "";
+    [MaxLength(200)] public string League { get; set; } = "";
+    [MaxLength(200)] public string HomeTeam { get; set; } = "";
+    [MaxLength(200)] public string AwayTeam { get; set; } = "";
+    public DateTime CommenceTimeUtc { get; set; }
+    [MaxLength(10)] public string Market { get; set; } = "";
+    [MaxLength(5)] public string Selection { get; set; } = "";
+    public decimal? Point { get; set; }
+    public DateTime FoundUtc { get; set; }
+    /// <summary>Pinnacle otvaranje, pa Pinnacle i domaća kvota u trenutku pronalaska.</summary>
+    public decimal OpeningPrice { get; set; }
+    public decimal SharpPrice { get; set; }
+    public decimal DomesticPrice { get; set; }
+    /// <summary>Kladionica sa najvećom kvotom u trenutku pronalaska.</summary>
+    [MaxLength(50)] public string DomesticBookmaker { get; set; } = "";
+    public decimal? FairPrice { get; set; }
+    public decimal DropPct { get; set; }
+    public decimal EdgePct { get; set; }
+    /// <summary>Koliko je domaća kvota iznad Pinnacle kvote bez marže, u %.</summary>
+    public decimal? EvPct => FairPrice is > 1m ? (DomesticPrice / FairPrice.Value - 1m) * 100m : null;
+    /// <summary>Poslednja Pinnacle kvota pre početka i ista bez marže.</summary>
+    public decimal? ClosingSharp { get; set; }
+    public decimal? ClosingFair { get; set; }
+    public int? HomeScore { get; set; }
+    public int? AwayScore { get; set; }
+    public BetResult Result { get; set; }
+    public DateTime? SettledUtc { get; set; }
+    /// <summary>Ručno izbačeno iz statistike.</summary>
+    public bool Excluded { get; set; }
+
+    /// <summary>Dobitak za ulog 1.</summary>
+    public decimal Profit => Result switch { BetResult.Won => DomesticPrice - 1m, BetResult.Lost => -1m, _ => 0m };
+}
+
+/// <summary>Brojač PulseScore poziva po UTC danu.</summary>
 public class ApiKeyUsage
 {
     public DateOnly DateUtc { get; set; }
-    /// <summary>Skraćeni SHA-256 ključa (sam ključ se ne čuva).</summary>
     [MaxLength(16)] public string KeyId { get; set; } = "";
     public int Calls { get; set; }
     public int? HeaderRemaining { get; set; }
     public int? HeaderLimit { get; set; }
     public DateTime UpdatedUtc { get; set; }
-}
-
-public enum ReferenceMode
-{
-    /// <summary>Poredi sa prvom kvotom koju smo videli (otvaranje).</summary>
-    Opening = 0,
-    /// <summary>Poredi sa kvotom od pre N minuta.</summary>
-    Window = 1,
 }
 
 /// <summary>Podešavanja koja se menjaju iz web interfejsa (jedan red, Id = 1).</summary>
@@ -107,48 +135,29 @@ public class AppSettings
     // Telegram
     [MaxLength(100)] public string TelegramChatId { get; set; } = "";
 
-    // Kladionice
-    [MaxLength(50)] public string SharpBookmaker { get; set; } = "pinnacle";
-    [MaxLength(50)] public string DomesticBookmaker { get; set; } = "mozzart";
-
     // Tržišta
     public bool Track1X2 { get; set; } = true;
     public bool TrackGoals { get; set; } = true;
     public decimal GoalsLine { get; set; } = 2.5m;
 
-    // Pragovi
-    [MaxLength(200)] public string ThresholdsCsv { get; set; } = "10,20,30";
-    public ReferenceMode ReferenceMode { get; set; } = ReferenceMode.Opening;
-    public int WindowMinutes { get; set; } = 120;
-    public bool AlertOnRise { get; set; }
-    /// <summary>Šalji samo ako je domaća kvota veća od trenutne Pinnacle kvote.</summary>
-    public bool OnlyWhenDomesticHigher { get; set; }
-    /// <summary>Minimalni EV domaće kvote naspram Pinnacle "fair" kvote (u %), 0 = isključeno.</summary>
-    public decimal MinDomesticEvPct { get; set; }
+    // Alarm
+    /// <summary>Koliko % Mozzart kvota mora da bude iznad Pinnacle kvote bez marže.</summary>
+    public decimal MinDomesticEvPct { get; set; } = 5m;
+    /// <summary>Koliko minuta uslov mora da traje pre alarma, 0 = odmah.</summary>
+    public int HoldMinutes { get; set; }
+    /// <summary>Javljaj samo u poslednjih N sati pre meča; toliko unapred se i preuzimaju kvote.</summary>
+    public int AlertWindowHours { get; set; } = 1;
     /// <summary>Ignoriši kvote veće od ovoga (autsajderi prave šum).</summary>
     public decimal MaxOddsToTrack { get; set; } = 8m;
 
-    // Raspored / budžet
-    public int LookaheadHours { get; set; } = 24;
+    // PulseScore
+    /// <summary>Najviše poziva mesečno (besplatno 500, Starter 30.000).</summary>
+    public int PulseMonthlyCalls { get; set; } = 500;
     public int PollIntervalMinutes { get; set; } = 5;
-    public int ScheduleRefreshHours { get; set; } = 6;
-    /// <summary>Dnevni limit poziva po jednom API ključu.</summary>
-    public int DailyCallBudget { get; set; } = 1000;
-    /// <summary>Koliko poziva uvek ostaviti neiskorišćeno (sigurnosna rezerva).</summary>
-    public int SafetyReserveCalls { get; set; } = 20;
+    public int LookaheadHours { get; set; } = 12;
 
     // Noćna pauza (lokalno vreme)
     [MaxLength(64)] public string TimeZoneId { get; set; } = "Europe/Belgrade";
     public int QuietFromHour { get; set; } = 0;
     public int QuietToHour { get; set; } = 9;
-    /// <summary>U noćnoj pauzi radi samo ako neki meč počinje pre ovog sata (lokalno).</summary>
-    public int QuietUnlessKickoffBeforeHour { get; set; } = 12;
-
-    public int[] ParseThresholds() =>
-        ThresholdsCsv.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => int.TryParse(s.Trim().TrimEnd('%'), out var v) ? v : 0)
-            .Where(v => v > 0 && v < 100)
-            .Distinct()
-            .OrderBy(v => v)
-            .ToArray();
 }

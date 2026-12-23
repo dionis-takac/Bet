@@ -16,7 +16,7 @@
 <h5>Poslednje notifikacije</h5>
 <table class="table table-sm table-hover bg-white">
     <thead class="table-light">
-        <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Prag</th><th>Pinnacle</th><th>Promena</th><th>Domaća</th><th>Telegram</th></tr>
+        <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Uslov</th><th>Pinnacle</th><th>Promena</th><th>Mozzart</th><th>Telegram</th></tr>
     </thead>
     <tbody>
     @foreach (var r in rows)
@@ -26,7 +26,7 @@
             <td>@(r.m is null ? r.a.MatchId : $"{r.m.HomeTeam} – {r.m.AwayTeam}")</td>
             <td class="odds">@(r.m is null ? "" : TimeHelper.ToLocal(r.m.CommenceTimeUtc, tz).ToString("dd.MM HH:mm"))</td>
             <td>@AlertService.MarketLabel(r.a.Market): <b>@AlertService.SelectionLabel(r.a.Market, r.a.Selection)</b></td>
-            <td>@r.a.ThresholdPct%</td>
+            <td>@(r.a.ThresholdPct == 0 ? "iznad fer" : "pad " + r.a.ThresholdPct + "%")</td>
             <td class="odds">@r.a.ReferencePrice.ToString("0.00") → @r.a.SharpPrice.ToString("0.00")</td>
             <td class="odds @(r.a.ChangePct < 0 ? "down" : "up")">@r.a.ChangePct.ToString("+0.0;-0.0")%</td>
             <td class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–")</td>

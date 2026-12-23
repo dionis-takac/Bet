@@ -1,0 +1,131 @@
+using Microsoft.EntityFrameworkCore;
+using OddsWatcher.Data;
+
+namespace OddsWatcher.Services;
+
+/// <summary>
+/// Beleži zamišljene opklade za iste signale kao alarm (ValueSignals), prati završnu kvotu do početka meča
+/// i posle meča upisuje ishod, da bi se videlo da li se takva igra isplati.
+/// </summary>
+public class ValueBetService(PulseScoreService pulse, ValueSignals signals, WatcherState state, TimeProvider clock)
+{
+    static readonly TimeSpan MaxPriceAge = TimeSpan.FromMinutes(20);
+    static readonly TimeSpan SettleAfter = TimeSpan.FromMinutes(135);
+    static readonly TimeSpan SettleRetry = TimeSpan.FromHours(1);
+    static readonly TimeSpan GiveUp = TimeSpan.FromHours(5);
+
+    readonly Dictionary<string, DateTime> _lastSettleTry = [];
+
+    DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    public async Task<string> RunAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    {
+        var found = await RecordAsync(db, ct);
+        await UpdateClosingAsync(db, ct);
+        var settled = await SettleAsync(db, s, ct);
+        return found + settled == 0 ? "" : $"statistika: {found} novih, {settled} obračunato";
+    }
+
+    async Task<int> RecordAsync(AppDbContext db, CancellationToken ct)
+    {
+        var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
+        if (ids.Count == 0) return 0;
+        var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection }).ToListAsync(ct))
+            .Select(v => (v.MatchId, v.Market, v.Selection)).ToHashSet();
+        var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
+        var count = 0;
+        foreach (var x in signals.Current)
+        {
+            var (o, d, m) = (x.Sharp, x.Domestic, x.Match);
+            if (known.Contains((o.MatchId, o.Market, o.Selection))) continue;
+            db.ValueBets.Add(new ValueBet
+            {
+                MatchId = m.Id, SportKey = m.SportKey, League = titles.GetValueOrDefault(m.SportKey, m.SportKey),
+                HomeTeam = m.HomeTeam, AwayTeam = m.AwayTeam, CommenceTimeUtc = m.CommenceTimeUtc,
+                Market = o.Market, Selection = o.Selection, Point = o.Point, FoundUtc = Now,
+                OpeningPrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = d.Price, DomesticBookmaker = d.Bookmaker, FairPrice = x.Fair,
+                DropPct = Math.Round((1m - o.Price / o.OpeningPrice) * 100m, 2), EdgePct = Math.Round((d.Price / o.Price - 1m) * 100m, 2),
+            });
+            count++;
+        }
+        await db.SaveChangesAsync(ct);
+        return count;
+    }
+
+    /// <summary>Do početka meča stalno prepisuje poslednju Pinnacle kvotu, pa na kraju ostaje završna.</summary>
+    async Task UpdateClosingAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = Now;
+        var fresh = now - MaxPriceAge;
+        var open = await (from v in db.ValueBets
+                          join m in db.Matches on v.MatchId equals m.Id
+                          where v.Result == BetResult.Pending && m.CommenceTimeUtc > now
+                          select new { v, m }).ToListAsync(ct);
+        foreach (var x in open)
+        {
+            x.v.CommenceTimeUtc = x.m.CommenceTimeUtc;
+            var market = await db.OddsCurrent.Where(o => o.MatchId == x.v.MatchId && o.Market == x.v.Market
+                                                         && o.Bookmaker == PulseScoreService.SharpKey && o.LastSeenUtc >= fresh).ToListAsync(ct);
+            if (market.FirstOrDefault(o => o.Selection == x.v.Selection) is not { } o) continue;
+            x.v.ClosingSharp = o.Price;
+            x.v.ClosingFair = ValueSignals.FairPrice(market, x.v.Selection, x.v.Market);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    async Task<int> SettleAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    {
+        var now = Now;
+        var limit = now - SettleAfter;
+        var due = await db.ValueBets.Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= limit).ToListAsync(ct);
+        var count = 0;
+        foreach (var g in due.GroupBy(v => v.MatchId))
+        {
+            if (_lastSettleTry.TryGetValue(g.Key, out var last) && now - last < SettleRetry) continue;
+            _lastSettleTry[g.Key] = now;
+
+            (int Home, int Away)? r;
+            try { r = await pulse.GetResultAsync(g.Key, s, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { state.Add($"Statistika: rezultat nije preuzet: {ex.Message}"); continue; }
+
+            foreach (var v in g)
+            {
+                if (r is { } x)
+                {
+                    (v.HomeScore, v.AwayScore) = (x.Home, x.Away);
+                    v.Result = Outcome(v, x.Home, x.Away);
+                }
+                else if (now - v.CommenceTimeUtc > GiveUp) v.Result = BetResult.Void;
+                else continue;
+                v.SettledUtc = now;
+                count++;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        return count;
+    }
+
+    public static BetResult Outcome(ValueBet v, int home, int away)
+    {
+        if (v.Market == WatcherEngine.Market1X2)
+            return v.Selection == (home > away ? "1" : home < away ? "2" : "X") ? BetResult.Won : BetResult.Lost;
+        if (v.Point is not decimal line || home + away == line) return BetResult.Void;
+        return home + away > line == (v.Selection == "O") ? BetResult.Won : BetResult.Lost;
+    }
+}
+
+/// <summary>Zbirna statistika za ulog od 1 jedinice po opkladi.</summary>
+public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, double RoiPct, double MarginPct, double? ClosingPct)
+{
+    public static BetStats From(IReadOnlyCollection<ValueBet> bets)
+    {
+        var n = bets.Count;
+        if (n == 0) return new(0, 0, 0, 0, 0, 0, null);
+        var gains = bets.Select(b => (double)b.Profit).ToList();
+        var mean = gains.Average();
+        var sd = n > 1 ? Math.Sqrt(gains.Sum(x => (x - mean) * (x - mean)) / (n - 1)) : 0;
+        var closing = bets.Where(b => b.ClosingFair is > 1m).Select(b => (double)(b.DomesticPrice / b.ClosingFair!.Value - 1m) * 100).ToList();
+        return new(n, bets.Count(b => b.Result == BetResult.Won), bets.Average(b => b.DomesticPrice), bets.Sum(b => b.Profit),
+            mean * 100, 1.96 * sd / Math.Sqrt(n) * 100, closing.Count > 0 ? closing.Average() : null);
+    }
+}

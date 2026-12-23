@@ -20,20 +20,19 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
 
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken ct)
     {
-        if (S.ParseThresholds().Length == 0) ModelState.AddModelError("S.ThresholdsCsv", "Unesi bar jedan prag, npr. 10,20,30");
+        if (S.MinDomesticEvPct <= 0) ModelState.AddModelError("S.MinDomesticEvPct", "Unesi koliko % iznad fer kvote, npr. 5");
+        if (S.HoldMinutes is < 0 or > 120) ModelState.AddModelError("S.HoldMinutes", "Trajanje: 0–120 min");
+        if (S.AlertWindowHours is < 1 or > 12) ModelState.AddModelError("S.AlertWindowHours", "Poslednjih sati: 1–12");
         if (S.PollIntervalMinutes < 1) ModelState.AddModelError("S.PollIntervalMinutes", "Min 1 minut");
+        if (S.PulseMonthlyCalls < 0) ModelState.AddModelError("S.PulseMonthlyCalls", "0 ili više");
         if (S.LookaheadHours is < 1 or > 72) ModelState.AddModelError("S.LookaheadHours", "1–72 h");
-        if (S.ScheduleRefreshHours is < 1 or > 24) ModelState.AddModelError("S.ScheduleRefreshHours", "1–24 h");
         if (!ModelState.IsValid) return Page();
 
         await using var db = await dbf.CreateDbContextAsync(ct);
         var cur = await db.Settings.SingleAsync(ct);
         S.Id = cur.Id;
         S.Paused = cur.Paused;
-        S.SharpBookmaker = S.SharpBookmaker.Trim().ToLowerInvariant();
-        S.DomesticBookmaker = S.DomesticBookmaker.Trim().ToLowerInvariant();
         S.TelegramChatId = S.TelegramChatId.Trim();
-        S.ThresholdsCsv = string.Join(",", S.ParseThresholds());
         db.Entry(cur).CurrentValues.SetValues(S);
         await db.SaveChangesAsync(ct);
         TempData["Msg"] = "Podešavanja su sačuvana.";
@@ -58,7 +57,7 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         await using var db = await dbf.CreateDbContextAsync(ct);
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
         var ok = await telegram.SendAsync(s.TelegramChatId,
-            "✅ <b>OddsWatcher</b> test poruka.\nPragovi: " + s.ThresholdsCsv + "%", ct);
+            $"✅ <b>OddsWatcher</b> test poruka.\nAlarm: Mozzart bar {s.MinDomesticEvPct:0.#}% iznad fer kvote", ct);
         TempData["Msg"] = ok ? "Test poruka poslata." : "Slanje nije uspelo – proveri BotToken i Chat ID.";
         return RedirectToPage();
     }

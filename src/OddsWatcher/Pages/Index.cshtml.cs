@@ -6,18 +6,23 @@ using OddsWatcher.Services;
 
 namespace OddsWatcher.Pages;
 
-public class IndexModel(IDbContextFactory<AppDbContext> dbf, QuotaManager quota, WatcherEngine engine, WatcherState state,
-    PropLineClient propLine, TelegramNotifier telegram) : PageModel
+public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state, TelegramNotifier telegram, PulseScoreService pulse) : PageModel
 {
-    public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic);
+    public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic)
+    {
+        /// <summary>Najmanja Mozzart kvota po kojoj se igra (fer + traženi %), zaokružena naviše.</summary>
+        public decimal? MinPrice(string market, string sel, decimal minEv)
+        {
+            var fair = ValueSignals.FairPrice(Sharp.Values.Where(o => o.Market == market).ToList(), sel, market);
+            return fair is null ? null : Math.Ceiling(fair.Value * (100m + minEv)) / 100m;
+        }
+    }
 
     public AppSettings S { get; private set; } = new();
-    public QuotaStatus Quota { get; private set; } = default!;
-    public WatcherEngine.Plan? Plan { get; private set; }
     public WatcherState State => state;
+    public PulseScoreService Pulse => pulse;
+    public int PulseCalls { get; private set; }
     public List<Row> Rows { get; } = [];
-    public int EnabledLeagues { get; private set; }
-    public bool PropLineOk => propLine.IsConfigured;
     public bool TelegramOk => telegram.IsConfigured;
     public TimeZoneInfo Tz { get; private set; } = TimeZoneInfo.Local;
 
@@ -32,27 +37,21 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, QuotaManager quota,
         await using var db = await dbf.CreateDbContextAsync(ct);
         S = await db.Settings.AsNoTracking().SingleAsync(ct);
         Tz = TimeHelper.Zone(S.TimeZoneId);
-        Quota = await quota.GetStatusAsync(ct);
-        Plan = await engine.BuildPlanAsync(db, S, ct);
-        EnabledLeagues = await db.Leagues.CountAsync(l => l.Enabled && l.AvailableInApi, ct);
+        PulseCalls = await pulse.CallsThisMonthAsync(db, ct);
 
         var now = DateTime.UtcNow;
         var until = now.AddHours(S.LookaheadHours);
         var leagues = await db.Leagues.AsNoTracking().ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var matches = await db.Matches.AsNoTracking()
-            .Where(m => m.StartedUtc == null && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
+            .Where(m => m.Id.StartsWith(PulseScoreService.Prefix) && m.CommenceTimeUtc > now && m.CommenceTimeUtc <= until)
             .OrderBy(m => m.CommenceTimeUtc).Take(300).ToListAsync(ct);
         var ids = matches.Select(m => m.Id).ToList();
-        var odds = await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct);
-        var byMatch = odds.ToLookup(o => o.MatchId);
+        var odds = (await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct)).ToLookup(o => (o.MatchId, o.Bookmaker));
 
         foreach (var m in matches)
-        {
-            var mo = byMatch[m.Id].ToList();
             Rows.Add(new Row(m, leagues.GetValueOrDefault(m.SportKey, m.SportKey), TimeHelper.ToLocal(m.CommenceTimeUtc, Tz),
-                mo.Where(o => o.Bookmaker == S.SharpBookmaker).ToDictionary(o => o.Market + o.Selection),
-                mo.Where(o => o.Bookmaker == S.DomesticBookmaker).ToDictionary(o => o.Market + o.Selection)));
-        }
+                odds[(m.Id, PulseScoreService.SharpKey)].ToDictionary(o => o.Market + o.Selection),
+                odds[(m.Id, PulseScoreService.MozzartKey)].ToDictionary(o => o.Market + o.Selection)));
     }
 
     public IActionResult OnPostRunNow()
