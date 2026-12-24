@@ -28,6 +28,8 @@ sc.exe create OddsWatcher binPath= "C:\OddsWatcher\OddsWatcher.exe" start= auto
 Za servis ključeve stavi u environment varijable (`PulseScore__ApiKey`, `Telegram__BotToken`) jer user-secrets radi samo u Development režimu.
 Nalog servisa mora imati pristup SQL bazi.
 
+Na Linux serveru, preko Dockera: [deploy/README.md](deploy/README.md).
+
 ## Alarm
 
 1. Fer kvota = Pinnacle kvota × zbir (1 / kvota) za sve ishode, tj. kvota bez marže.

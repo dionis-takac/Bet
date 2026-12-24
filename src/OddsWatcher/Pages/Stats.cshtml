@@ -96,7 +96,7 @@ else
     <tbody>
     @foreach (var b in Model.Bets.Take(500))
     {
-        <tr class="@(b.Excluded ? "text-decoration-line-through opacity-50" : "")">
+        <tr id="o@(b.Id)" class="@(b.Excluded ? "text-decoration-line-through opacity-50" : "")">
             <td class="odds" title="Pronađeno: @Local(b.FoundUtc)">@Local(b.CommenceTimeUtc)</td>
             <td class="small">@b.League</td>
             <td>@b.HomeTeam – @b.AwayTeam</td>
@@ -108,8 +108,22 @@ else
             <td class="odds">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
             <td>@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", BetResult.Void => "Poništena", _ => "Čeka" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</td>
             <td class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
-            <td>
-                <form method="post" asp-page-handler="Exclude">
+            <td class="text-nowrap">
+                @if (b.CommenceTimeUtc <= DateTime.UtcNow)
+                {
+                <form method="post" asp-page-handler="Result" class="d-inline">
+                    <input type="hidden" name="id" value="@b.Id" />
+                    <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
+                    <input type="hidden" name="Ulog" value="@ulog" />
+                    <button name="ishod" value="Won" class="btn btn-sm @(b.Result == BetResult.Won ? "btn-success" : "btn-outline-success")" title="Upiši da je opklada prošla">Prošlo</button>
+                    <button name="ishod" value="Lost" class="btn btn-sm @(b.Result == BetResult.Lost ? "btn-danger" : "btn-outline-danger")" title="Upiši da je opklada pala">Palo</button>
+                    @if (b.Result != BetResult.Pending)
+                    {
+                    <button name="ishod" value="Pending" class="btn btn-sm btn-outline-secondary" title="Obriši ishod i pusti aplikaciju da ga ponovo potraži">Auto</button>
+                    }
+                </form>
+                }
+                <form method="post" asp-page-handler="Exclude" class="d-inline">
                     <input type="hidden" name="id" value="@b.Id" />
                     <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
                     <input type="hidden" name="Ulog" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" />

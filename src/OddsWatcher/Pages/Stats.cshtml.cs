@@ -42,6 +42,22 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
     void AddGroup(string title, List<ValueBet> bets, Func<ValueBet, string> key) =>
         Groups.Add((title, bets.GroupBy(key).Select(g => (g.Key, BetStats.From(g.ToList()))).OrderByDescending(x => x.Item2.Count).ToList()));
 
+    /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Upisan ishod aplikacija više ne menja.</summary>
+    public async Task<IActionResult> OnPostResultAsync(long id, BetResult ishod, CancellationToken ct)
+    {
+        if (!ModelState.IsValid) return BadRequest();
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        if (await db.ValueBets.FindAsync([id], ct) is { } bet && bet.CommenceTimeUtc <= DateTime.UtcNow && bet.Result != ishod)
+        {
+            bet.Result = ishod;
+            bet.SettledUtc = ishod == BetResult.Pending ? null : DateTime.UtcNow;
+            // Stari rezultat bi protivrečio ručno upisanom ishodu.
+            (bet.HomeScore, bet.AwayScore) = (null, null);
+            await db.SaveChangesAsync(ct);
+        }
+        return RedirectToPage(null, null, new { Ulog, Vrsta }, $"o{id}");
+    }
+
     public async Task<IActionResult> OnPostExcludeAsync(long id, CancellationToken ct)
     {
         await using var db = await dbf.CreateDbContextAsync(ct);
