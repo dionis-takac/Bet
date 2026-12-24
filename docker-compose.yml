@@ -32,12 +32,27 @@ services:
       PulseScore__ApiKey: ${PULSESCORE_KEY:?upisi PULSESCORE_KEY u .env}
       Telegram__BotToken: ${TELEGRAM_TOKEN:?upisi TELEGRAM_TOKEN u .env}
     ports:
-      # Samo sa samog servera: aplikacija nema prijavu, a Docker zaobilazi ufw. Spolja se otvara kroz SSH tunel.
+      # Samo sa samog servera: aplikacija nema prijavu, a Docker zaobilazi ufw. Spolja se otvara kroz Caddy (lozinka) ili SSH tunel.
       - "127.0.0.1:${PORT:-5052}:5052"
     volumes:
       - keys:/home/app/.aspnet/DataProtection-Keys
     logging: *logging
 
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      SITE_HOST: ${SITE_HOST:?upisi SITE_HOST u .env}
+      SITE_USER: ${SITE_USER:?upisi SITE_USER u .env}
+      SITE_HASH: ${SITE_HASH:?upisi SITE_HASH u .env}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    logging: *logging
+
 volumes:
   db:
   keys:
+  caddy:

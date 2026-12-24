@@ -1,7 +1,8 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "Pregled";
+    ViewData["Title"] = "Mečevi";
+    long Kick(Match m) => new DateTimeOffset(DateTime.SpecifyKind(m.CommenceTimeUtc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
     string Local(DateTime? utc) => utc is null ? "–" : TimeHelper.ToLocal(utc.Value, Model.Tz).ToString("dd.MM. HH:mm:ss");
 
     // Što je Mozzart više iznad fer kvote, to je zelena jača: ~0% svetla, 12%+ tamna sa belim slovima.
@@ -15,6 +16,7 @@
 
 }
 
+<div id="live-top">
 @if (Model.PulseCalls >= Model.S.PulseMonthlyCalls)
 {
     <div class="alert alert-danger"><b>Alarmi trenutno ne stižu:</b> mesečni limit od @Model.S.PulseMonthlyCalls poziva je potrošen. Ako imaš veći paket, povećaj limit u <a href="/Settings">Podešavanjima</a>.</div>
@@ -33,63 +35,96 @@ else if (Model.Pulse.LastError is string err)
     </div>
 }
 
-<div class="row g-3 mb-4">
-    <div class="col-md-4">
-        <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">PulseScore pozivi ovog meseca</div>
-            <div class="fs-3 fw-semibold">@Model.PulseCalls / @Model.S.PulseMonthlyCalls</div>
-            <div class="small">Preostalo: <b>@Math.Max(0, Model.S.PulseMonthlyCalls - Model.PulseCalls)</b></div>
+@{
+    var limitHit = Model.PulseCalls >= Model.S.PulseMonthlyCalls;
+    var broken = limitHit || Model.Pulse.LastError is not null || !Model.Pulse.IsConfigured;
+    var (dot, status) = Model.S.Paused ? ("#dc9a00", "Pauzirano") : broken ? ("#b42318", "Ne radi") : ("#087443", "Prati kvote");
+    var plays = (from r in Model.Rows
+                 from c in IndexModel.Columns
+                 let market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market
+                 where Model.MarkOf(r, market, c.Sel) == IndexModel.Mark.Play
+                 select (Row: r, Market: market, c.Sel)).ToList();
+}
+<div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-2 gap-md-4">
+    <div><span class="dot" style="background: @dot"></span> <b>@status</b></div>
+    <div class="small text-muted">Provereno: @Local(Model.State.LastCycleUtc)</div>
+    <div class="small text-muted">Pozivi ovog meseca: @Model.PulseCalls / @Model.S.PulseMonthlyCalls</div>
+    <form method="post" class="d-flex gap-2 ms-md-auto">
+        <button asp-page-handler="RunNow" class="btn btn-sm btn-primary">Proveri sada</button>
+        <button asp-page-handler="TogglePause" class="btn btn-sm btn-outline-secondary">@(Model.S.Paused ? "Nastavi" : "Pauziraj")</button>
+    </form>
+</div></div>
+
+<h5>Igraj sada</h5>
+@if (plays.Count == 0)
+{
+    <div class="card mb-4"><div class="card-body text-muted">Trenutno nema kvote za igru. Kad se pojavi, stiže ti poruka na Telegram.</div></div>
+}
+else
+{
+    <div class="row g-3 mb-4">
+    @foreach (var x in plays)
+    {
+        var m = x.Row.Match;
+        <div class="col-md-6 col-xl-4"><div class="play-card">
+            <div class="small">@x.Row.Sport.Icon @x.Row.League</div>
+            <div class="fw-semibold">@m.HomeTeam – @m.AwayTeam</div>
+            <div class="small mb-2">Počinje u @x.Row.KickoffLocal.ToString("HH:mm") <b data-kick="@Kick(m)"></b></div>
+            <div class="small">@(x.Market == x.Row.Sport.WinnerMarket ? x.Row.Sport.WinnerLabel : AlertService.MarketLabel(x.Market))</div>
+            <div class="pick">@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})") · @x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
+            <div>Mozzart je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote.</div>
+            <div>Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
         </div></div>
+    }
     </div>
-    <div class="col-md-4">
-        <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">Alarm</div>
-            <div class="fs-3 fw-semibold">+@Model.S.MinDomesticEvPct.ToString("0.#")% <span class="fs-6">iznad fer kvote</span></div>
-            <div class="small">@Model.S.AlertWindowHours h do 5 min pre meča · Pinnacle najviše @Model.S.MaxOddsToTrack.ToString("0.00")</div>
-            <div class="small">Sledeće preuzimanje kvota: @(Model.Pulse.NextFetchUtc > DateTime.UtcNow ? Local(Model.Pulse.NextFetchUtc) : "u sledećem ciklusu")</div>
-        </div></div>
-    </div>
-    <div class="col-md-4">
-        <div class="card h-100"><div class="card-body">
-            <div class="text-muted small">Status @(Model.S.Paused ? "– PAUZIRANO" : "")</div>
-            <div class="small">Poslednji ciklus: @Local(Model.State.LastCycleUtc)</div>
-            <div class="small">Sledeći: @Local(Model.State.NextCycleUtc)</div>
-            <div class="small text-truncate" title="@Model.State.LastCycleSummary">@Model.State.LastCycleSummary</div>
-            <form method="post" class="mt-2 d-flex gap-2">
-                <button asp-page-handler="RunNow" class="btn btn-sm btn-primary">Pokreni sada</button>
-                <button asp-page-handler="TogglePause" class="btn btn-sm btn-outline-secondary">@(Model.S.Paused ? "Nastavi" : "Pauziraj")</button>
-            </form>
-        </div></div>
-    </div>
+}
 </div>
 
-<h5>Zajednički mečevi u narednih @Model.S.LookaheadHours h <small class="text-muted">— gore: Pinnacle · sredina: Mozzart (% iznad fer kvote) · dole: najmanja Mozzart kvota za igru</small></h5>
-<p class="small text-muted">Kvote se osvežavaju tek kad meč uđe u poslednjih @Model.S.AlertWindowHours h; pre toga mogu da budu stare (pređi mišem preko kvote).
-    <span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču ·
-    <span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h ·
-    <span class="ev" style="@PlusStyle(1)">+1%</span> <span class="ev" style="@PlusStyle(6)">+6%</span> <span class="ev" style="@PlusStyle(12)">+12%</span> koliko je Mozzart iznad fer kvote, jača boja = veći plus. Strana se sama osvežava posle svakog preuzimanja.</p>
+<h5>Mečevi u narednih @Model.S.LookaheadHours h</h5>
+<div class="d-flex flex-wrap gap-2 mb-2">
+    <select id="f-sport" class="form-select form-select-sm w-auto" aria-label="Sport">
+        <option value="">Svi sportovi</option>
+        @foreach (var sp in Sport.All) { <option value="@sp.Path">@sp.Icon @sp.Name</option> }
+    </select>
+    <select id="f-plus" class="form-select form-select-sm w-auto" aria-label="Kvote">
+        <option value="">Sve kvote</option>
+        <option value="0">Samo iznad fer</option>
+        <option value="@Model.S.MinDomesticEvPct.ToString(System.Globalization.CultureInfo.InvariantCulture)">Bar +@Model.S.MinDomesticEvPct.ToString("0.#")%</option>
+    </select>
+    <input id="f-text" type="search" class="form-control form-control-sm" style="max-width: 16rem" placeholder="Traži tim ili ligu" aria-label="Traži tim ili ligu" />
+</div>
+<details class="small text-muted mb-3">
+    <summary>Šta znače brojevi i boje?</summary>
+    <div class="mt-2">U svakom polju: gore je Pinnacle kvota, u sredini Mozzart i koliko je iznad ili ispod fer kvote, a dole najmanja Mozzart kvota po kojoj se igra.</div>
+    <div class="mt-1"><span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču.</div>
+    <div class="mt-1"><span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h.</div>
+    <div class="mt-1"><span class="ev" style="@PlusStyle(1)">+1%</span> <span class="ev" style="@PlusStyle(6)">+6%</span> <span class="ev" style="@PlusStyle(12)">+12%</span> jača boja znači veći plus.</div>
+    <div class="mt-1">Kvote se redovno osvežavaju tek u poslednjih @Model.S.AlertWindowHours h pre meča; pre toga mogu da budu stare. Strana se sama osvežava.</div>
+</details>
+<div id="none" class="text-muted mb-3" hidden>Nijedan meč ne odgovara filteru.</div>
 <div class="table-responsive">
-<table class="table table-sm table-hover bg-white">
+<table class="table table-sm table-hover bg-white matches">
     <thead class="table-light">
         <tr>
             <th>Vreme</th><th>Liga</th><th>Meč</th>
             @foreach (var c in IndexModel.Columns) { <th class="text-center">@c.Label</th> }
         </tr>
     </thead>
-    <tbody>
+    <tbody id="live-rows">
     @foreach (var r in Model.Rows)
     {
         var play = IndexModel.Columns.Any(c => Model.MarkOf(r, c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel) == IndexModel.Mark.Play);
-        <tr class="@(play ? "row-play" : "")">
-            <td class="odds">@r.KickoffLocal.ToString("dd.MM HH:mm")</td>
-            <td class="small">@r.Sport.Icon @r.League</td>
-            <td>@r.Match.HomeTeam – @r.Match.AwayTeam</td>
+        var best = IndexModel.Columns.Max(c => r.Ev(c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel)) ?? -100m;
+        <tr class="@(play ? "row-play" : "")" data-sport="@r.Sport.Path" data-ev="@best.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-text="@($"{r.Match.HomeTeam} {r.Match.AwayTeam} {r.League}")">
+            <td class="odds info">@r.KickoffLocal.ToString("dd.MM HH:mm") <span class="small text-muted d-md-block" data-kick="@Kick(r.Match)"></span></td>
+            <td class="small info">@r.Sport.Icon @r.League</td>
+            <td class="title">@r.Match.HomeTeam – @r.Match.AwayTeam</td>
             @foreach (var c in IndexModel.Columns)
             {
                 var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
                 var key = market + c.Sel;
                 var mark = Model.MarkOf(r, market, c.Sel);
-                <td class="odds text-center small @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
+                <td data-label="@c.Label" class="odds text-center small price @(!r.Sport.ThreeWay && (c.Sel == "X" || c.Market != WatcherEngine.Market1X2) ? "unused" : "") @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
                     @if (r.Sharp.TryGetValue(key, out var p))
                     {
                         <span class="hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</span>
@@ -118,20 +153,58 @@ else if (Model.Pulse.LastError is string err)
     }
     @if (Model.Rows.Count == 0)
     {
-        <tr><td colspan="8" class="text-muted">Još nema mečeva. Kvote se preuzimaju automatski (ili klikni „Pokreni sada“).</td></tr>
+        <tr><td colspan="8" class="text-muted">Još nema mečeva. Kvote se preuzimaju automatski (ili klikni „Proveri sada“).</td></tr>
     }
     </tbody>
 </table>
 </div>
 
-<h5 class="mt-4">Log</h5>
-<div class="bg-white border p-2 small-log">
-    @foreach (var l in Model.State.Log) { <div>@l</div> }
-</div>
+<details class="mt-4">
+    <summary class="text-muted">Tehnički detalji</summary>
+    <div id="live-log" class="mt-2">
+        <div class="small">Sledeća provera: @Local(Model.State.NextCycleUtc) · sledeće preuzimanje kvota: @(Model.Pulse.NextFetchUtc > DateTime.UtcNow ? Local(Model.Pulse.NextFetchUtc) : "u sledećoj proveri")</div>
+        <div class="small mb-2">@Model.State.LastCycleSummary</div>
+        <div class="bg-white border p-2 small-log">
+            @foreach (var l in Model.State.Log) { <div>@l</div> }
+        </div>
+    </div>
+</details>
 
 @section Scripts {
 <script>
-    // Kad server završi ciklus, zameni sadržaj bez skakanja na vrh strane.
+    const $ = id => document.getElementById(id), filters = ["f-sport", "f-plus", "f-text"];
+    // Bez kvačica i velikih slova, da „cacak“ nađe „Čačak“.
+    const plain = t => t.toLowerCase().replaceAll("đ", "dj").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+    function applyFilters() {
+        const [sport, plus, text] = filters.map(f => $(f).value);
+        let shown = 0;
+        const rows = document.querySelectorAll("#live-rows tr[data-sport]");
+        for (const r of rows) {
+            const ev = Number(r.dataset.ev);
+            const ok = (!sport || r.dataset.sport === sport) && (!plus || (plus === "0" ? ev > 0 : ev >= Number(plus)))
+                && plain(r.dataset.text).includes(plain(text.trim()));
+            r.classList.toggle("hide", !ok);
+            if (ok) shown++;
+        }
+        $("none").hidden = shown > 0 || rows.length === 0;
+    }
+    function countdown() {
+        for (const e of document.querySelectorAll("[data-kick]")) {
+            const min = Math.ceil((Number(e.dataset.kick) - Date.now()) / 60000);
+            e.textContent = min <= 0 ? "počeo" : min < 60 ? `za ${min} min` : `za ${Math.floor(min / 60)} h ${min % 60} min`;
+        }
+    }
+    for (const f of filters) {
+        $(f).value = sessionStorage.getItem(f) ?? "";
+        if ($(f).selectedIndex === -1) $(f).value = ""; // prag je u međuvremenu promenjen
+        $(f).addEventListener("input", () => { sessionStorage.setItem(f, $(f).value); applyFilters(); });
+    }
+    applyFilters();
+    countdown();
+    setInterval(countdown, 30000);
+
+    // Kad server završi ciklus, zameni samo podatke: filteri i otvorena objašnjenja ostaju.
     let version = "@Model.Version", busy = false;
     async function check() {
         if (busy || document.hidden) return;
@@ -141,8 +214,15 @@ else if (Model.Pulse.LastError is string err)
             if (/^\d+$/.test(v) && v !== version) {
                 const r = await fetch("/", { cache: "no-store" });
                 if (r.ok) {
-                    const next = new DOMParser().parseFromString(await r.text(), "text/html").querySelector("main");
-                    if (next) { document.querySelector("main").replaceChildren(...next.childNodes); version = v; }
+                    const next = new DOMParser().parseFromString(await r.text(), "text/html");
+                    const parts = ["live-top", "live-rows", "live-log"];
+                    if (parts.every(p => next.getElementById(p))) {
+                        for (const p of parts) $(p).replaceChildren(...next.getElementById(p).childNodes);
+                        document.querySelectorAll(".flash").forEach(x => x.remove());
+                        version = v;
+                        applyFilters();
+                        countdown();
+                    }
                 }
             }
         } catch { /* aplikacija se možda ponovo pokreće */ }

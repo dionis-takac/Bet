@@ -1,0 +1,7 @@
+# Javni pristup: HTTPS i lozinka ispred aplikacije, koja sama nema prijavu.
+{$SITE_HOST} {
+	basic_auth {
+		{$SITE_USER} {$SITE_HASH}
+	}
+	reverse_proxy app:5052
+}

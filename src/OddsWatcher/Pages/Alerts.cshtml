@@ -2,7 +2,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> Dbf
 @{
-    ViewData["Title"] = "Notifikacije";
+    ViewData["Title"] = "Alarmi";
     await using var db = await Dbf.CreateDbContextAsync();
     var s = await db.Settings.AsNoTracking().SingleAsync();
     var tz = TimeHelper.Zone(s.TimeZoneId);
@@ -13,8 +13,8 @@
                       select new { a, m }).Take(300).ToListAsync();
 }
 
-<h5>Poslednje notifikacije</h5>
-<table class="table table-sm table-hover bg-white">
+<h5>Poslati alarmi</h5>
+<table class="table table-sm table-hover bg-white stack">
     <thead class="table-light">
         <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Uslov</th><th>Pinnacle</th><th>Promena</th><th>Mozzart</th><th>Telegram</th></tr>
     </thead>
@@ -22,20 +22,20 @@
     @foreach (var r in rows)
     {
         <tr>
-            <td class="odds">@TimeHelper.ToLocal(r.a.SentUtc, tz).ToString("dd.MM HH:mm")</td>
-            <td>@(r.m is null ? r.a.MatchId : $"{r.m.HomeTeam} – {r.m.AwayTeam}")</td>
-            <td class="odds">@(r.m is null ? "" : TimeHelper.ToLocal(r.m.CommenceTimeUtc, tz).ToString("dd.MM HH:mm"))</td>
-            <td>@AlertService.MarketLabel(r.a.Market): <b>@AlertService.SelectionLabel(r.a.Market, r.a.Selection)</b></td>
-            <td>@(r.a.ThresholdPct == 0 ? "iznad fer" : "pad " + r.a.ThresholdPct + "%")</td>
-            <td class="odds">@r.a.ReferencePrice.ToString("0.00") → @r.a.SharpPrice.ToString("0.00")</td>
-            <td class="odds @(r.a.ChangePct < 0 ? "down" : "up")">@r.a.ChangePct.ToString("+0.0;-0.0")%</td>
-            <td class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–")</td>
-            <td>@(r.a.Delivered ? "✔" : "✖")</td>
+            <td data-label="Poslato" class="odds">@TimeHelper.ToLocal(r.a.SentUtc, tz).ToString("dd.MM HH:mm")</td>
+            <td class="stack-title">@(r.m is null ? r.a.MatchId : $"{r.m.HomeTeam} – {r.m.AwayTeam}")</td>
+            <td data-label="Početak" class="odds">@(r.m is null ? "" : TimeHelper.ToLocal(r.m.CommenceTimeUtc, tz).ToString("dd.MM HH:mm"))</td>
+            <td data-label="Ishod"><span>@AlertService.MarketLabel(r.a.Market): <b>@AlertService.SelectionLabel(r.a.Market, r.a.Selection)</b></span></td>
+            <td data-label="Uslov">@(r.a.ThresholdPct == 0 ? "iznad fer" : "pad " + r.a.ThresholdPct + "%")</td>
+            <td data-label="Pinnacle" class="odds">@r.a.ReferencePrice.ToString("0.00") → @r.a.SharpPrice.ToString("0.00")</td>
+            <td data-label="Promena" class="odds @(r.a.ChangePct < 0 ? "down" : "up")">@r.a.ChangePct.ToString("+0.0;-0.0")%</td>
+            <td data-label="Mozzart" class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–")</td>
+            <td data-label="Telegram">@(r.a.Delivered ? "✔ stiglo" : "✖ nije poslato")</td>
         </tr>
     }
     @if (rows.Count == 0)
     {
-        <tr><td colspan="9" class="text-muted">Još nema notifikacija.</td></tr>
+        <tr><td colspan="9" class="text-muted">Još nema alarma.</td></tr>
     }
     </tbody>
 </table>

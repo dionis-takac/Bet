@@ -100,7 +100,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     public IActionResult OnPostRunNow()
     {
         state.TriggerNow();
-        TempData["Msg"] = "Ciklus je pokrenut – osveži stranicu za par sekundi.";
+        TempData["Msg"] = "Provera je pokrenuta. Strana se sama osvežava kad stignu nove kvote.";
         return RedirectToPage();
     }
 

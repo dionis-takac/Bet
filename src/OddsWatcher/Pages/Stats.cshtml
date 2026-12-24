@@ -15,7 +15,8 @@
     <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Early ? "active" : "")" asp-page="/Stats" asp-route-Ulog="@ulog" asp-route-Vrsta="Early">Rano (@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma)</a></li>
 </ul>
 <h5>Da li se igra isplati?</h5>
-<p class="text-muted">
+<details class="text-muted mb-3">
+    <summary>Kako se ovo računa?</summary>
     @if (Model.Vrsta == BetKind.Early)
     {
         <text>Beleži se kad je Mozzart kvota bar @Model.S.EarlyMinEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže), između @Model.S.EarlyWindowHours h i @Model.S.AlertWindowHours h pre meča. <b>Za ovo ne stiže Telegram poruka.</b> @(Model.S.EarlyStats ? "" : "Trenutno je isključeno.")</text>
@@ -26,7 +27,7 @@
     }
     Računa se kao da je na svaki takav ishod uložen isti iznos, po kvoti iz trenutka kad je pronađen.
     Pravila se menjaju u <a href="/Settings">Podešavanjima</a>.
-</p>
+</details>
 
 @if (t.Count == 0)
 {
@@ -41,34 +42,36 @@ else
         : ("alert-warning", "Rezultat je i dalje u granicama slučajnosti. Ne može se reći da li se isplati.");
     <div class="alert @css">@text</div>
     <div class="row g-3 mb-4">
-        <div class="col-md-3"><div class="card h-100"><div class="card-body">
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Zarada / gubitak</div>
             <div class="fs-3 fw-semibold @Color((double)t.Profit)">@Money(t.Profit)</div>
-            <form method="get" class="d-flex align-items-center gap-2 small">
+            <form method="get" class="d-flex flex-wrap align-items-center gap-2 small">
                 <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
                 <label for="ulog">Ulog</label>
-                <input id="ulog" name="Ulog" type="number" min="1" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" class="form-control form-control-sm" style="max-width: 7rem" />
+                <input id="ulog" name="Ulog" type="number" min="1" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" class="form-control form-control-sm" style="width: 6rem" />
                 <button class="btn btn-sm btn-outline-secondary">Izračunaj</button>
             </form>
         </div></div></div>
-        <div class="col-md-3"><div class="card h-100"><div class="card-body">
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Zarada na uloženo</div>
             <div class="fs-3 fw-semibold @Color(t.RoiPct)">@Pct(t.RoiPct)</div>
             <div class="small">Moguće odstupanje: ±@t.MarginPct.ToString("0.0")%</div>
         </div></div></div>
-        <div class="col-md-3"><div class="card h-100"><div class="card-body">
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Dobijeno</div>
             <div class="fs-3 fw-semibold">@t.Won / @t.Count</div>
             <div class="small">Prosečna kvota: @t.AvgOdds.ToString("0.00") · na čekanju: @Model.Pending</div>
         </div></div></div>
-        <div class="col-md-3"><div class="card h-100"><div class="card-body">
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Prednost prema završnoj kvoti</div>
             <div class="fs-3 fw-semibold @Color(t.ClosingPct ?? 0)">@(t.ClosingPct is double c ? Pct(c) : "–")</div>
             <div class="small">Prema poslednjoj Pinnacle kvoti bez marže. Trajan plus je najraniji znak da se isplati.</div>
         </div></div></div>
     </div>
 
-    <div class="row g-3 mb-4">
+    <details class="mb-4">
+    <summary class="h6">Detaljno: po sportu, ishodu, kvoti, vremenu i ligi</summary>
+    <div class="row g-3 mt-1">
     @foreach (var g in Model.Groups)
     {
         <div class="col-lg-4">
@@ -85,11 +88,12 @@ else
         </div>
     }
     </div>
+    </details>
 }
 
 <h5>Zabeleženi mečevi</h5>
 <div class="table-responsive">
-<table class="table table-sm table-hover bg-white">
+<table class="table table-sm table-hover bg-white stack">
     <thead class="table-light">
         <tr><th>Početak</th><th>Liga</th><th>Meč</th><th>Ishod</th><th>Pinnacle</th><th>Promena</th><th>Mozzart</th><th>Iznad fer</th><th>Završna</th><th>Rezultat</th><th class="text-end">Zarada</th><th></th></tr>
     </thead>
@@ -97,18 +101,18 @@ else
     @foreach (var b in Model.Bets.Take(500))
     {
         <tr id="o@(b.Id)" class="@(b.Excluded ? "text-decoration-line-through opacity-50" : "")">
-            <td class="odds" title="Pronađeno: @Local(b.FoundUtc)">@Local(b.CommenceTimeUtc)</td>
-            <td class="small">@b.League</td>
-            <td>@b.HomeTeam – @b.AwayTeam</td>
-            <td><b>@AlertService.SelectionLabel(b.Market, b.Selection)</b></td>
-            <td class="odds">@b.OpeningPrice.ToString("0.00") → @b.SharpPrice.ToString("0.00")</td>
-            <td class="odds">@((-b.DropPct).ToString("+0.0;-0.0;0.0"))%</td>
-            <td class="odds"><b>@b.DomesticPrice.ToString("0.00")</b></td>
-            <td class="odds" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")</td>
-            <td class="odds">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
-            <td>@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", BetResult.Void => "Poništena", _ => "Čeka" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</td>
-            <td class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
-            <td class="text-nowrap">
+            <td data-label="Početak" class="odds" title="Pronađeno: @Local(b.FoundUtc)">@Local(b.CommenceTimeUtc)</td>
+            <td data-label="Liga" class="small">@b.League</td>
+            <td class="stack-title">@b.HomeTeam – @b.AwayTeam</td>
+            <td data-label="Ishod"><b>@AlertService.SelectionLabel(b.Market, b.Selection)</b></td>
+            <td data-label="Pinnacle" class="odds">@b.OpeningPrice.ToString("0.00") → @b.SharpPrice.ToString("0.00")</td>
+            <td data-label="Promena" class="odds">@((-b.DropPct).ToString("+0.0;-0.0;0.0"))%</td>
+            <td data-label="Mozzart" class="odds"><b>@b.DomesticPrice.ToString("0.00")</b></td>
+            <td data-label="Iznad fer" class="odds" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")</td>
+            <td data-label="Završna" class="odds">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
+            <td data-label="Rezultat">@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", BetResult.Void => "Poništena", _ => "Čeka" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</td>
+            <td data-label="Zarada" class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
+            <td class="text-nowrap stack-actions">
                 @if (b.CommenceTimeUtc <= DateTime.UtcNow)
                 {
                 <form method="post" asp-page-handler="Result" class="d-inline">

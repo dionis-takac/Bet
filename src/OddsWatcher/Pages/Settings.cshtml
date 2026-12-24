@@ -11,15 +11,15 @@
         <div class="card mb-4"><div class="card-body">
             <h5 class="card-title">Alarm</h5>
             <div class="row">
-                <div class="col mb-3">
+                <div class="col-sm mb-3">
                     <label class="form-label">Bar koliko % iznad fer kvote</label>
                     <input asp-for="S.MinDomesticEvPct" type="number" step="0.5" class="form-control" />
                 </div>
-                <div class="col mb-3">
+                <div class="col-sm mb-3">
                     <label class="form-label">Mora da traje (min)</label>
                     <input asp-for="S.HoldMinutes" type="number" min="0" max="120" class="form-control" />
                 </div>
-                <div class="col mb-3">
+                <div class="col-sm mb-3">
                     <label class="form-label">Samo poslednjih (h)</label>
                     <input asp-for="S.AlertWindowHours" type="number" min="1" max="12" class="form-control" />
                 </div>
@@ -81,15 +81,15 @@
         <div class="card mb-4"><div class="card-body">
             <h5 class="card-title">PulseScore</h5>
             <div class="row">
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Najviše poziva mesečno</label>
                     <input asp-for="S.PulseMonthlyCalls" type="number" min="0" class="form-control" />
                 </div>
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Osvežavaj na (min)</label>
                     <input asp-for="S.PollIntervalMinutes" type="number" min="1" class="form-control" />
                 </div>
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Prikaži mečeve za (h)</label>
                     <input asp-for="S.LookaheadHours" type="number" class="form-control" />
                 </div>
@@ -104,11 +104,11 @@
                 <label class="form-check-label" asp-for="S.EarlyStats">Beleži i razlike ranije pre meča</label>
             </div>
             <div class="row">
-                <div class="col-6 mb-3">
+                <div class="col-sm-6 mb-3">
                     <label class="form-label">Bar koliko % iznad fer kvote</label>
                     <input asp-for="S.EarlyMinEvPct" type="number" step="0.5" class="form-control" />
                 </div>
-                <div class="col-6 mb-3">
+                <div class="col-sm-6 mb-3">
                     <label class="form-label">Počni koliko sati pre meča</label>
                     <input asp-for="S.EarlyWindowHours" type="number" min="2" max="12" class="form-control" />
                 </div>
@@ -119,15 +119,15 @@
         <div class="card mb-4"><div class="card-body">
             <h5 class="card-title">Noćna pauza</h5>
             <div class="row">
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Od (h)</label>
                     <input asp-for="S.QuietFromHour" type="number" min="0" max="23" class="form-control" />
                 </div>
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Do (h)</label>
                     <input asp-for="S.QuietToHour" type="number" min="0" max="23" class="form-control" />
                 </div>
-                <div class="col-4 mb-3">
+                <div class="col-sm-4 mb-3">
                     <label class="form-label">Vremenska zona</label>
                     <input asp-for="S.TimeZoneId" class="form-control" />
                 </div>
@@ -136,5 +136,5 @@
         </div></div>
     </div>
 </div>
-<button asp-page-handler="Save" class="btn btn-primary">Sačuvaj</button>
+<button asp-page-handler="Save" class="btn btn-primary btn-lg save">Sačuvaj</button>
 </form>

@@ -32,6 +32,11 @@ Lozinku za bazu smisli novu (bar 12 znakova: velika i mala slova i brojevi, bez 
 Svoje ključeve vidiš na laptopu sa `dotnet user-secrets list --project src\OddsWatcher`.
 Lozinka važi od prvog pokretanja baze; kasnija izmena u `.env` je ne menja u bazi.
 
+Za javnu stranu popuni i:
+- `SITE_HOST`: domen koji pokazuje na server. Bez svog domena može IP sa crticama, npr. `1-2-3-4.sslip.io`.
+- `SITE_USER`: korisničko ime za prijavu.
+- `SITE_HASH`: heš lozinke u **jednostrukim navodnicima**. Pravi ga `docker run --rm -it caddy:2 caddy hash-password`.
+
 ## 4. Prenos baze
 
 Prvo **ugasi aplikaciju na laptopu**: dve aplikacije šalju duple poruke i dvostruko troše PulseScore pozive.
@@ -61,11 +66,12 @@ Aplikacija i baza se posle restarta servera pokreću same.
 
 ## 6. Otvaranje strane
 
-Aplikacija nema prijavu, zato je dostupna samo sa samog servera. **Laptop:**
-```powershell
-ssh -L 8052:localhost:5052 root@IP
-```
-Dok je taj prozor otvoren, strana je na http://localhost:8052. U Hetzner firewall-u treba da bude otvoren samo port 22.
+Strana je na `https://SITE_HOST`. Aplikacija sama nema prijavu, pa HTTPS i lozinku dodaje Caddy (`deploy/Caddyfile`).
+U Hetzner firewall-u treba da budu otvoreni samo TCP portovi 22, 80 i 443. Port 5052 ne otvaraj.
+
+Nova lozinka: napravi heš kao u koraku 3, upiši ga u `.env`, pa `docker compose up -d caddy`.
+
+Bez javne strane može i kroz SSH tunel. **Laptop:** `ssh -L 8052:localhost:5052 root@IP`, pa http://localhost:8052.
 
 ## Nova verzija
 
@@ -73,8 +79,35 @@ Ponovi korak 2, pa na **serveru**: `cd /opt/oddswatcher && tar -xzf oddswatcher.
 
 ## Kopija baze
 
-**Server:**
+`deploy/backup.sh` pravi i proverava kopiju i čuva poslednjih 7 u `/var/backups/oddswatcher`. Svake noći u 4:00 pokreće ga systemd.
+
+**Server** (podešava se jednom):
 ```bash
-docker compose exec db bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -Q "BACKUP DATABASE OddsWatcher TO DISK=N'\''/var/opt/mssql/data/kopija.bak'\'' WITH INIT"'
-docker compose cp db:/var/opt/mssql/data/kopija.bak .
+cat > /etc/systemd/system/oddswatcher-backup.service <<'U'
+[Unit]
+Description=Kopija OddsWatcher baze
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/oddswatcher/deploy/backup.sh
+U
+cat > /etc/systemd/system/oddswatcher-backup.timer <<'U'
+[Unit]
+Description=Kopija OddsWatcher baze svake noci
+[Timer]
+OnCalendar=*-*-* 04:00:00 Europe/Belgrade
+Persistent=true
+[Install]
+WantedBy=timers.target
+U
+systemctl daemon-reload && systemctl enable --now oddswatcher-backup.timer
+systemctl start oddswatcher-backup.service && ls -lh /var/backups/oddswatcher
+```
+Kopije su na istom serveru, pa ih povremeno prebaci. **Laptop:** `scp -r root@IP:/var/backups/oddswatcher .`
+
+Vraćanje (zamenjuje postojeću bazu), **server**:
+```bash
+cd /opt/oddswatcher && gunzip -c /var/backups/oddswatcher/IME.bak.gz > vracanje.bak
+bash deploy/restore.sh vracanje.bak && docker compose up -d
 ```
