@@ -32,7 +32,7 @@ Na Linux serveru, preko Dockera: [deploy/README.md](deploy/README.md).
 
 ## Alarm
 
-1. Fer kvota = Pinnacle kvota × zbir (1 / kvota) za sve ishode, tj. kvota bez marže.
+1. Fer kvota = Pinnacle kvota bez marže, „power“ metodom: kvota^k, gde je k izabrano tako da zbir 1 / kvota^k za sve ishode bude 1. Autsajderima se tako skida više marže nego favoritima.
 2. Mozzart kvota mora da bude bar X% iznad fer (podrazumevano 5%), a Pinnacle kvota najviše 8.00.
 3. Do početka je najviše N sati (podrazumevano 1) i najmanje 5 minuta.
 4. Ako je podešeno trajanje, uslov mora toliko da potraje. Posle restarta čekanje kreće ispočetka.
