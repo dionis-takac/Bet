@@ -82,26 +82,11 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         Waiting = since.Count - held.Count;
     }
 
-    /// <summary>
-    /// Kvota bez marže, „power“ metoda: verovatnoće 1/kvota se dižu na isti stepen k tako da zbir bude 1.
-    /// Autsajderima tako pripadne više marže nego favoritima; ravnomerna raspodela je visoke kvote prikazivala boljim nego što jesu.
-    /// </summary>
+    /// <summary>Fair kvota = 1 / (normalizovana implicitna verovatnoća), multiplikativno uklanjanje marže.</summary>
     public static decimal? FairPrice(List<OddsCurrent> market, string selection, string marketKey)
     {
         if (market.Count < (marketKey == WatcherEngine.Market1X2 ? 3 : 2)) return null;
         var me = market.FirstOrDefault(m => m.Selection == selection);
-        if (me is null || market.Any(m => m.Price <= 1m)) return null;
-
-        // Njutnov metod; zbir je opadajuća konveksna funkcija od k, pa uvek konvergira.
-        var logs = market.Select(m => -Math.Log((double)m.Price)).ToArray();
-        var k = 1.0;
-        for (var i = 0; i < 50; i++)
-        {
-            var step = (logs.Sum(l => Math.Exp(k * l)) - 1) / -logs.Sum(l => l * Math.Exp(k * l));
-            k += step;
-            if (Math.Abs(step) < 1e-10) break;
-        }
-        var fair = Math.Pow((double)me.Price, k);
-        return double.IsFinite(fair) && fair < 100_000 ? Math.Round((decimal)fair, 3) : null;
+        return me is null ? null : Math.Round(me.Price * market.Sum(m => 1m / m.Price), 3);
     }
 }
