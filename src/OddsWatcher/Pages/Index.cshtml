@@ -91,6 +91,10 @@ else
         <option value="0">Samo iznad fer</option>
         <option value="@Model.S.MinDomesticEvPct.ToString(System.Globalization.CultureInfo.InvariantCulture)">Bar +@Model.S.MinDomesticEvPct.ToString("0.#")%</option>
     </select>
+    <select id="f-drop" class="form-select form-select-sm w-auto" aria-label="Pad Pinnacle kvote">
+        <option value="">Sve promene</option>
+        <option value="1">📉 Samo pad Pinnacle bar @ValueSignals.BigDropPct.ToString("0.#")%</option>
+    </select>
     <input id="f-text" type="search" class="form-control form-control-sm" style="max-width: 16rem" placeholder="Traži tim ili ligu" aria-label="Traži tim ili ligu" />
 </div>
 <details class="small text-muted mb-3">
@@ -98,6 +102,7 @@ else
     <div class="mt-2">U svakom polju: gore je Pinnacle kvota, u sredini Mozzart i koliko je iznad ili ispod fer kvote, a dole najmanja Mozzart kvota po kojoj se igra.</div>
     <div class="mt-1"><span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču.</div>
     <div class="mt-1"><span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h.</div>
+    <div class="mt-1"><span class="tag-drop">📉 −7.2%</span> Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete; takav meč ima oznaku i pored imena.</div>
     <div class="mt-1"><span class="ev" style="@PlusStyle(1)">+1%</span> <span class="ev" style="@PlusStyle(6)">+6%</span> <span class="ev" style="@PlusStyle(12)">+12%</span> jača boja znači veći plus.</div>
     <div class="mt-1">Kvote se redovno osvežavaju tek u poslednjih @Model.S.AlertWindowHours h pre meča; pre toga mogu da budu stare. Strana se sama osvežava.</div>
 </details>
@@ -115,10 +120,13 @@ else
     {
         var play = IndexModel.Columns.Any(c => Model.MarkOf(r, c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel) == IndexModel.Mark.Play);
         var best = IndexModel.Columns.Max(c => r.Ev(c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel)) ?? -100m;
-        <tr class="@(play ? "row-play" : "")" data-sport="@r.Sport.Path" data-ev="@best.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-text="@($"{r.Match.HomeTeam} {r.Match.AwayTeam} {r.League}")">
+        var maxDrop = r.MaxDrop();
+        <tr class="@(play ? "row-play" : "")" data-sport="@r.Sport.Path" data-drop="@(maxDrop >= ValueSignals.BigDropPct ? "1" : "")" data-ev="@best.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-text="@($"{r.Match.HomeTeam} {r.Match.AwayTeam} {r.League}")">
             <td class="odds info">@r.KickoffLocal.ToString("dd.MM HH:mm") <span class="small text-muted d-md-block" data-kick="@Kick(r.Match)"></span></td>
             <td class="small info">@r.Sport.Icon @r.League</td>
-            <td class="title">@r.Match.HomeTeam – @r.Match.AwayTeam</td>
+            <td class="title">@r.Match.HomeTeam – @r.Match.AwayTeam
+                @if (maxDrop >= ValueSignals.BigDropPct) { <span class="tag-drop" title="Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% na nekom ishodu">📉 pad @maxDrop.ToString("0.0")%</span> }
+            </td>
             @foreach (var c in IndexModel.Columns)
             {
                 var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
@@ -128,6 +136,7 @@ else
                     @if (r.Sharp.TryGetValue(key, out var p))
                     {
                         <span class="hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</span>
+                        @if (ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">📉 −@ValueSignals.DropPct(p).ToString("0.0")%</span> }
                     }
                     else { <span class="text-muted">–</span> }
                     <br />
@@ -172,17 +181,17 @@ else
 
 @section Scripts {
 <script>
-    const $ = id => document.getElementById(id), filters = ["f-sport", "f-plus", "f-text"];
+    const $ = id => document.getElementById(id), filters = ["f-sport", "f-plus", "f-drop", "f-text"];
     // Bez kvačica i velikih slova, da „cacak“ nađe „Čačak“.
     const plain = t => t.toLowerCase().replaceAll("đ", "dj").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
     function applyFilters() {
-        const [sport, plus, text] = filters.map(f => $(f).value);
+        const [sport, plus, drop, text] = filters.map(f => $(f).value);
         let shown = 0;
         const rows = document.querySelectorAll("#live-rows tr[data-sport]");
         for (const r of rows) {
             const ev = Number(r.dataset.ev);
-            const ok = (!sport || r.dataset.sport === sport) && (!plus || (plus === "0" ? ev > 0 : ev >= Number(plus)))
+            const ok = (!sport || r.dataset.sport === sport) && (!plus || (plus === "0" ? ev > 0 : ev >= Number(plus))) && (!drop || r.dataset.drop === "1")
                 && plain(r.dataset.text).includes(plain(text.trim()));
             r.classList.toggle("hide", !ok);
             if (ok) shown++;

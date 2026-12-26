@@ -16,6 +16,13 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     /// <summary>Kasnije od ovoga nema vremena da se odigra, pa se ne javlja i ne beleži.</summary>
     public static readonly TimeSpan MinBeforeKickoff = TimeSpan.FromMinutes(5);
 
+    /// <summary>Od ovolikog pada Pinnacle kvote meč se posebno označava na strani i u poruci.</summary>
+    public const decimal BigDropPct = 5m;
+
+    /// <summary>Pad Pinnacle kvote od prve preuzete do trenutne, u % (plus je pad, minus rast).</summary>
+    public static decimal DropPct(OddsCurrent o) => o.OpeningPrice > 1m ? (1m - o.Price / o.OpeningPrice) * 100m : 0m;
+    public static bool BigDrop(OddsCurrent o) => DropPct(o) >= BigDropPct;
+
     Dictionary<(string MatchId, string Market, string Selection), DateTime> _since = [];
 
     /// <summary>Signali iz poslednjeg ciklusa.</summary>

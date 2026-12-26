@@ -71,7 +71,9 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         var sport = Sport.Of(m.SportKey);
         var market = o.Market == sport.WinnerMarket ? sport.WinnerLabel : MarketLabel(o.Market);
 
+        var drop = ValueSignals.DropPct(o);
         var sb = new StringBuilder();
+        if (ValueSignals.BigDrop(o)) sb.AppendLine($"📉 <b>PAD PINNACLE KVOTE {drop.ToString("0.0", Inv)}%</b>");
         sb.AppendLine($"💰 <b>Mozzart {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote</b>");
         sb.AppendLine($"🏆 {E(league)}");
         sb.AppendLine($"{sport.Icon} <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
@@ -80,7 +82,9 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         sb.AppendLine($"✅ Mozzart: <b>{F(dom.Price)}</b>");
         // Naviše na dve decimale, da zaokruživanje ne spusti granicu ispod uslova
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");
-        sb.AppendLine($"Pinnacle: {F(o.Price)} · fer (bez marže): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
+        // Promena od prve preuzete kvote; bez promene samo trenutna.
+        var pinnacle = o.OpeningPrice > 1m && o.OpeningPrice != o.Price ? $"{F(o.OpeningPrice)} → {F(o.Price)} ({(-drop).ToString("+0.0;-0.0", Inv)}%)" : F(o.Price);
+        sb.AppendLine($"Pinnacle: {pinnacle} · fer (bez marže): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
         return sb.ToString();
     }
 }

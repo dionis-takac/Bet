@@ -24,6 +24,13 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
             Sharp.TryGetValue(market + sel, out var p) && Domestic.TryGetValue(market + sel, out var d)
             && (p.LastSeenUtc - d.LastSeenUtc).Duration() > TimeSpan.FromMinutes(1);
 
+        /// <summary>Najveći pad Pinnacle kvote među ishodima koji se za ovaj sport prikazuju, u %.</summary>
+        public decimal MaxDrop() => Columns
+            .Select(c => (Market: c.Market == WatcherEngine.Market1X2 ? Sport.WinnerMarket : c.Market, c.Sel))
+            .Where(c => Sport.ThreeWay || c.Market == WatcherEngine.MarketWinner && c.Sel != "X")
+            .Select(c => Sharp.TryGetValue(c.Market + c.Sel, out var p) ? ValueSignals.DropPct(p) : 0m)
+            .DefaultIfEmpty(0m).Max();
+
         /// <summary>Koliko je Mozzart iznad fer kvote, u %; null ako kvote nisu iz istog preuzimanja.</summary>
         public decimal? Ev(string market, string sel) =>
             !Stale(market, sel) && Domestic.TryGetValue(market + sel, out var d) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
