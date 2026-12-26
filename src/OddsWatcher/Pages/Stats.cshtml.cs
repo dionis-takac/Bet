@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -13,12 +14,53 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
     [BindProperty(SupportsGet = true)] public decimal Ulog { get; set; } = 1000;
     /// <summary>Alarm i rano praćenje su dva pravila, pa se ne sabiraju.</summary>
     [BindProperty(SupportsGet = true)] public BetKind Vrsta { get; set; }
+
+    // Filteri; prazno = bez ograničenja. Datum je dan početka po lokalnom vremenu.
+    [BindProperty(SupportsGet = true)] public DateOnly? Od { get; set; }
+    [BindProperty(SupportsGet = true)] public DateOnly? Do { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Sport { get; set; }
+    /// <summary>"tržište:ishod", npr. "1X2:X".</summary>
+    [BindProperty(SupportsGet = true)] public string? Ishod { get; set; }
+    /// <summary>Mozzart kvota.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? KvotaOd { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? KvotaDo { get; set; }
+    /// <summary>Promena Pinnacle kvote od otvaranja, u %: minus je pad.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? PromenaOd { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? PromenaDo { get; set; }
+    /// <summary>Koliko je Mozzart bio iznad fer kvote, u %.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? FerOd { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? FerDo { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Liga { get; set; }
+
     public AppSettings S { get; private set; } = new();
     public TimeZoneInfo Tz { get; private set; } = TimeZoneInfo.Local;
     public List<ValueBet> Bets { get; private set; } = [];
+    public int AllCount { get; private set; }
     public BetStats Total { get; private set; } = BetStats.From([]);
     public List<(string Title, List<(string Name, BetStats Stats)> Rows)> Groups { get; } = [];
     public int Pending { get; private set; }
+    public List<(string Value, string Label)> Outcomes { get; private set; } = [];
+    public List<string> Leagues { get; private set; } = [];
+
+    /// <summary>Kriva zarade po završenim opkladama, hronološki (ulog 1).</summary>
+    public List<(ValueBet Bet, decimal Cumulative)> Curve { get; } = [];
+    public decimal MaxDrawdown { get; private set; }
+    public int LongestLosing { get; private set; }
+    /// <summary>Najduža serija gubitaka koja se očekuje čistom srećom: log(n·p) / -log(1 - p), p = verovatnoća dobitka.</summary>
+    public int ExpectedLosingStreak => Total.Count < 2 || Total.AvgOdds <= 1m ? 0
+        : 1 / (double)Total.AvgOdds is var p ? Math.Max(1, (int)Math.Round(Math.Log(Total.Count * p) / -Math.Log(1 - p))) : 0;
+    public List<(DateOnly Day, BetStats Stats, decimal Cumulative)> Days { get; } = [];
+
+    public bool Filtered => Od is not null || Do is not null || !string.IsNullOrEmpty(Sport) || !string.IsNullOrEmpty(Ishod) || KvotaOd is not null || KvotaDo is not null
+                            || PromenaOd is not null || PromenaDo is not null || FerOd is not null || FerDo is not null || !string.IsNullOrEmpty(Liga);
+
+    static readonly string[] DayNames = ["nedelja", "ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota"];
+
+    public static string OutcomeKey(ValueBet b) => $"{b.Market}:{b.Selection}";
+    public static string OutcomeLabel(ValueBet b) => (b.Market == WatcherEngine.MarketWinner ? "pobednik " : "") + AlertService.SelectionLabel(b.Market, b.Selection);
+    /// <summary>Promena Pinnacle kvote od otvaranja do pronalaska, u %: minus je pad.</summary>
+    public static decimal Change(ValueBet b) => -b.DropPct;
+    public DateTime Local(DateTime utc) => TimeHelper.ToLocal(utc, Tz);
 
     public async Task OnGetAsync(CancellationToken ct)
     {
@@ -26,21 +68,109 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
         await using var db = await dbf.CreateDbContextAsync(ct);
         S = await db.Settings.AsNoTracking().SingleAsync(ct);
         Tz = TimeHelper.Zone(S.TimeZoneId);
-        Bets = await db.ValueBets.AsNoTracking().Where(v => v.Kind == Vrsta).OrderByDescending(v => v.CommenceTimeUtc).ToListAsync(ct);
+        var all = await db.ValueBets.AsNoTracking().Where(v => v.Kind == Vrsta).OrderByDescending(v => v.CommenceTimeUtc).ToListAsync(ct);
+        AllCount = all.Count;
+        Outcomes = all.DistinctBy(OutcomeKey).Select(b => (OutcomeKey(b), OutcomeLabel(b))).OrderBy(x => x.Item1).ToList();
+        Leagues = all.Select(b => b.League).Distinct().Order().ToList();
+
+        Bets = all.Where(Matches).ToList();
         Pending = Bets.Count(b => b.Result == BetResult.Pending && !b.Excluded);
 
         var settled = Bets.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList();
         Total = BetStats.From(settled);
-        AddGroup("Po sportu", settled, b => Sport.Of(b.SportKey).Name);
-        AddGroup("Po ishodu", settled, b => (b.Market == WatcherEngine.MarketWinner ? "pobednik " : "") + AlertService.SelectionLabel(b.Market, b.Selection));
-        AddGroup("Po visini kvote", settled, b => b.DomesticPrice < 2 ? "do 2.00" : b.DomesticPrice < 3 ? "2.00–2.99" : b.DomesticPrice < 5 ? "3.00–4.99" : "5.00 i više");
-        AddGroup("Po padu Pinnacle kvote", settled, b => b.DropPct >= 5 ? "pad bar 5%" : b.DropPct >= 2 ? "pad 2–5%" : "bez pada (ispod 2%)");
-        AddGroup("Po vremenu do početka", settled, b => (b.CommenceTimeUtc - b.FoundUtc).TotalMinutes switch { <= 20 => "do 20 min", <= 40 => "20–40 min", <= 60 => "40–60 min", <= 120 => "1–2 h", _ => "preko 2 h" });
-        AddGroup("Po ligi", settled, b => b.League);
+        BuildCurve(settled);
+
+        AddGroup("Po sportu", settled, b => Services.Sport.Of(b.SportKey).Name);
+        AddGroup("Po ishodu", settled, OutcomeLabel);
+        AddGroup("Po kvoti (Mozzart)", settled, b => b.DomesticPrice switch
+        {
+            < 1.7m => (0, "do 1.69"), < 2m => (1, "1.70–1.99"), < 2.5m => (2, "2.00–2.49"), < 3m => (3, "2.50–2.99"),
+            < 4m => (4, "3.00–3.99"), < 5m => (5, "4.00–4.99"), _ => (6, "5.00 i više"),
+        });
+        AddGroup("Po promeni Pinnacle kvote", settled, b => Change(b) switch
+        {
+            <= -10 => (0, "pad 10% i više"), <= -5 => (1, "pad 5–10%"), <= -2 => (2, "pad 2–5%"),
+            < 2 => (3, "bez promene (±2%)"), < 5 => (4, "rast 2–5%"), _ => (5, "rast 5% i više"),
+        });
+        AddGroup("Po plusu iznad fer", settled, b => b.EvPct switch
+        {
+            null => (9, "nepoznato"), < 5 => (0, "ispod 5%"), < 7 => (1, "5–7%"), < 10 => (2, "7–10%"), < 15 => (3, "10–15%"), _ => (4, "15% i više"),
+        });
+        AddGroup("Po vremenu do početka", settled, b => (b.CommenceTimeUtc - b.FoundUtc).TotalMinutes switch
+        {
+            <= 20 => (0, "do 20 min"), <= 40 => (1, "20–40 min"), <= 60 => (2, "40–60 min"), <= 120 => (3, "1–2 h"), _ => (4, "preko 2 h"),
+        });
+        AddGroup("Po danu u nedelji", settled, b => Local(b.CommenceTimeUtc).DayOfWeek is var d ? (((int)d + 6) % 7, DayNames[(int)d]) : default);
+        AddGroup("Po satu početka", settled, b => Local(b.CommenceTimeUtc).Hour / 3 is var h ? (h, $"{h * 3:00}–{h * 3 + 2:00} h") : default);
+        AddGroup("Po ligi", settled, b => (0, b.League));
     }
 
-    void AddGroup(string title, List<ValueBet> bets, Func<ValueBet, string> key) =>
-        Groups.Add((title, bets.GroupBy(key).Select(g => (g.Key, BetStats.From(g.ToList()))).OrderByDescending(x => x.Item2.Count).ToList()));
+    bool Matches(ValueBet b)
+    {
+        var day = DateOnly.FromDateTime(Local(b.CommenceTimeUtc));
+        if (Od is { } od && day < od) return false;
+        if (Do is { } dt && day > dt) return false;
+        if (!string.IsNullOrEmpty(Sport) && Services.Sport.Of(b.SportKey).Path != Sport) return false;
+        if (!string.IsNullOrEmpty(Ishod) && OutcomeKey(b) != Ishod) return false;
+        if (KvotaOd is { } ko && b.DomesticPrice < ko) return false;
+        if (KvotaDo is { } kd && b.DomesticPrice > kd) return false;
+        if (PromenaOd is { } po && Change(b) < po) return false;
+        if (PromenaDo is { } pd && Change(b) > pd) return false;
+        if ((FerOd is not null || FerDo is not null) && b.EvPct is null) return false;
+        if (FerOd is { } fo && b.EvPct < fo) return false;
+        if (FerDo is { } fd && b.EvPct > fd) return false;
+        if (!string.IsNullOrEmpty(Liga) && b.League != Liga) return false;
+        return true;
+    }
+
+    void BuildCurve(List<ValueBet> settled)
+    {
+        decimal sum = 0, peak = 0;
+        var losing = 0;
+        foreach (var b in settled.OrderBy(b => b.CommenceTimeUtc).ThenBy(b => b.Id))
+        {
+            sum += b.Profit;
+            Curve.Add((b, sum));
+            peak = Math.Max(peak, sum);
+            MaxDrawdown = Math.Max(MaxDrawdown, peak - sum);
+            losing = b.Result == BetResult.Lost ? losing + 1 : 0;
+            LongestLosing = Math.Max(LongestLosing, losing);
+        }
+        decimal cum = 0;
+        foreach (var g in settled.GroupBy(b => DateOnly.FromDateTime(Local(b.CommenceTimeUtc))).OrderBy(g => g.Key))
+        {
+            var st = BetStats.From(g.ToList());
+            cum += st.Profit;
+            Days.Add((g.Key, st, cum));
+        }
+        Days.Reverse(); // najnoviji gore
+    }
+
+    /// <summary>Grupe idu prirodnim redom (po Order), a liga po broju opklada.</summary>
+    void AddGroup(string title, List<ValueBet> bets, Func<ValueBet, (int Order, string Name)> key) =>
+        Groups.Add((title, bets.GroupBy(key)
+            .OrderBy(g => g.Key.Order).ThenByDescending(g => g.Count())
+            .Select(g => (g.Key.Name, BetStats.From(g.ToList()))).ToList()));
+    void AddGroup(string title, List<ValueBet> bets, Func<ValueBet, string> key) => AddGroup(title, bets, b => (0, key(b)));
+
+    /// <summary>Trenutna adresa sa izmenjenim parametrima (null briše parametar).</summary>
+    public string Link(params (string Key, string? Value)[] changes)
+    {
+        var q = Request.Query.Where(x => x.Key != "handler").ToDictionary(x => x.Key, x => x.Value.ToString());
+        foreach (var (k, v) in changes)
+            if (string.IsNullOrEmpty(v)) q.Remove(k); else q[k] = v;
+        var qb = new QueryBuilder(q.Where(x => x.Value != ""));
+        return Request.Path + qb.ToQueryString().Value;
+    }
+
+    /// <summary>Posle izmene se vraća na istu stranu sa istim filterima.</summary>
+    IActionResult Back(long id)
+    {
+        var referer = Request.Headers.Referer.ToString();
+        var back = Uri.TryCreate(referer, UriKind.Absolute, out var u) ? u.PathAndQuery : "/Stats";
+        if (!Url.IsLocalUrl(back) || !back.StartsWith("/Stats", StringComparison.OrdinalIgnoreCase)) back = "/Stats";
+        return Redirect($"{back}#o{id}");
+    }
 
     /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Upisan ishod aplikacija više ne menja.</summary>
     public async Task<IActionResult> OnPostResultAsync(long id, BetResult ishod, CancellationToken ct)
@@ -55,7 +185,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
             (bet.HomeScore, bet.AwayScore) = (null, null);
             await db.SaveChangesAsync(ct);
         }
-        return RedirectToPage(null, null, new { Ulog, Vrsta }, $"o{id}");
+        return Back(id);
     }
 
     public async Task<IActionResult> OnPostExcludeAsync(long id, CancellationToken ct)
@@ -66,6 +196,6 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
             bet.Excluded = !bet.Excluded;
             await db.SaveChangesAsync(ct);
         }
-        return RedirectToPage(new { Ulog, Vrsta });
+        return Back(id);
     }
 }

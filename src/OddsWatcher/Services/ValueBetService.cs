@@ -119,17 +119,33 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
 }
 
 /// <summary>Zbirna statistika za ulog od 1 jedinice po opkladi.</summary>
-public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, double RoiPct, double MarginPct, double? ClosingPct)
+/// <param name="MarginPct">Pola širine intervala od 95% oko RoiPct.</param>
+/// <param name="ClosingMarginPct">Isto za ClosingPct.</param>
+/// <param name="ExpectedPct">Prosečan plus iznad fer kvote u trenutku pronalaska, tj. očekivana zarada na uloženo.</param>
+public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, double RoiPct, double MarginPct, double? ClosingPct,
+    double? ClosingMarginPct = null, int ClosingCount = 0, double? ExpectedPct = null)
 {
     public static BetStats From(IReadOnlyCollection<ValueBet> bets)
     {
         var n = bets.Count;
         if (n == 0) return new(0, 0, 0, 0, 0, 0, null);
-        var gains = bets.Select(b => (double)b.Profit).ToList();
-        var mean = gains.Average();
-        var sd = n > 1 ? Math.Sqrt(gains.Sum(x => (x - mean) * (x - mean)) / (n - 1)) : 0;
-        var closing = bets.Where(b => b.ClosingFair is > 1m).Select(b => (double)(b.DomesticPrice / b.ClosingFair!.Value - 1m) * 100).ToList();
+        var (mean, margin) = Interval(bets.Select(b => (double)b.Profit * 100).ToList());
+        var (closing, closingMargin) = Interval(bets.Where(b => b.ClosingFair is > 1m).Select(b => (double)(b.DomesticPrice / b.ClosingFair!.Value - 1m) * 100).ToList());
+        var ev = bets.Where(b => b.EvPct is not null).Select(b => (double)b.EvPct!.Value).ToList();
         return new(n, bets.Count(b => b.Result == BetResult.Won), bets.Average(b => b.DomesticPrice), bets.Sum(b => b.Profit),
-            mean * 100, 1.96 * sd / Math.Sqrt(n) * 100, closing.Count > 0 ? closing.Average() : null);
+            mean ?? 0, margin ?? 0, closing, closingMargin, bets.Count(b => b.ClosingFair is > 1m), ev.Count > 0 ? ev.Average() : null);
     }
+
+    /// <summary>Prosek i pola širine intervala od 95%.</summary>
+    static (double? Mean, double? Margin) Interval(List<double> x)
+    {
+        if (x.Count == 0) return (null, null);
+        var mean = x.Average();
+        var sd = x.Count > 1 ? Math.Sqrt(x.Sum(v => (v - mean) * (v - mean)) / (x.Count - 1)) : 0;
+        return (mean, 1.96 * sd / Math.Sqrt(x.Count));
+    }
+
+    /// <summary>Koliko opklada treba da interval od 95% isključi nulu, uz isti prosek i rasipanje.</summary>
+    public int? NeededFor(double mean, double margin) =>
+        mean == 0 || Count < 2 ? null : (int)Math.Ceiling(Count * Math.Pow(margin / mean, 2));
 }

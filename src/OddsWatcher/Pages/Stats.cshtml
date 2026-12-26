@@ -8,12 +8,57 @@
     string Pct(double v) => v.ToString("+0.0;-0.0;0.0") + "%";
     string Color(double v) => v > 0 ? "up" : v < 0 ? "down" : "";
     string Local(DateTime utc) => TimeHelper.ToLocal(utc, Model.Tz).ToString("dd.MM HH:mm");
+    string? Inv(decimal? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    var Today = DateOnly.FromDateTime(Model.Local(DateTime.UtcNow));
+    string Ci(double mean, double? margin) => margin is double m ? $"{Pct(mean)} ± {m:0.0}%" : Pct(mean);
 }
 
 <ul class="nav nav-tabs mb-3">
-    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Alarm ? "active" : "")" asp-page="/Stats" asp-route-Ulog="@ulog" asp-route-Vrsta="Alarm">Alarm (poslednjih @Model.S.AlertWindowHours h)</a></li>
-    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Early ? "active" : "")" asp-page="/Stats" asp-route-Ulog="@ulog" asp-route-Vrsta="Early">Rano (@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma)</a></li>
+    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Alarm ? "active" : "")" href="@Model.Link(("Vrsta", "Alarm"), ("Ishod", null))">Alarm (poslednjih @Model.S.AlertWindowHours h)</a></li>
+    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Early ? "active" : "")" href="@Model.Link(("Vrsta", "Early"), ("Ishod", null))">Rano (@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma)</a></li>
 </ul>
+
+<form method="get" class="card card-body mb-3 py-2" id="filters">
+    <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
+    <input type="hidden" name="Ulog" value="@ulog" />
+    <div class="row g-2 align-items-end small">
+        <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-od">Od dana</label><input id="f-od" type="date" name="Od" value="@Model.Od?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+        <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-do">Do dana</label><input id="f-do" type="date" name="Do" value="@Model.Do?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+        <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-sport">Sport</label>
+            <select id="f-sport" name="Sport" class="form-select form-select-sm">
+                <option value="">Svi</option>
+                @foreach (var sp in Sport.All) { <option value="@sp.Path" selected="@(Model.Sport == sp.Path)">@sp.Icon @sp.Name</option> }
+            </select></div>
+        <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-ishod">Ishod</label>
+            <select id="f-ishod" name="Ishod" class="form-select form-select-sm">
+                <option value="">Svi</option>
+                @foreach (var (v, l) in Model.Outcomes) { <option value="@v" selected="@(Model.Ishod == v)">@l</option> }
+            </select></div>
+        <div class="col-12 col-md-4"><label class="form-label mb-0" for="f-liga">Liga</label>
+            <select id="f-liga" name="Liga" class="form-select form-select-sm">
+                <option value="">Sve</option>
+                @foreach (var l in Model.Leagues) { <option value="@l" selected="@(Model.Liga == l)">@l</option> }
+            </select></div>
+        <div class="col-6 col-md-2"><label class="form-label mb-0">Mozzart kvota</label>
+            <div class="input-group input-group-sm"><input type="number" step="0.01" min="1" name="KvotaOd" value="@Inv(Model.KvotaOd)" placeholder="od" class="form-control" aria-label="Kvota od" /><input type="number" step="0.01" min="1" name="KvotaDo" value="@Inv(Model.KvotaDo)" placeholder="do" class="form-control" aria-label="Kvota do" /></div></div>
+        <div class="col-6 col-md-3"><label class="form-label mb-0">Promena Pinnacle kvote, % (minus = pad)</label>
+            <div class="input-group input-group-sm"><input type="number" step="0.5" name="PromenaOd" value="@Inv(Model.PromenaOd)" placeholder="od, npr. -20" class="form-control" aria-label="Promena od" /><input type="number" step="0.5" name="PromenaDo" value="@Inv(Model.PromenaDo)" placeholder="do, npr. -5" class="form-control" aria-label="Promena do" /></div></div>
+        <div class="col-6 col-md-3"><label class="form-label mb-0">Iznad fer kvote, %</label>
+            <div class="input-group input-group-sm"><input type="number" step="0.5" name="FerOd" value="@Inv(Model.FerOd)" placeholder="od" class="form-control" aria-label="Iznad fer od" /><input type="number" step="0.5" name="FerDo" value="@Inv(Model.FerDo)" placeholder="do" class="form-control" aria-label="Iznad fer do" /></div></div>
+        <div class="col-6 col-md-4 d-flex gap-2">
+            <button class="btn btn-sm btn-primary">Primeni</button>
+            @if (Model.Filtered) { <a class="btn btn-sm btn-outline-secondary" href="@Model.Link(("Od", null), ("Do", null), ("Sport", null), ("Ishod", null), ("Liga", null), ("KvotaOd", null), ("KvotaDo", null), ("PromenaOd", null), ("PromenaDo", null), ("FerOd", null), ("FerDo", null))">Poništi filtere</a> }
+        </div>
+    </div>
+    <div class="small text-muted mt-1">Brzo:
+        <a href="@Model.Link(("Od", Today.AddDays(-6).ToString("yyyy-MM-dd")), ("Do", null))">7 dana</a> ·
+        <a href="@Model.Link(("Od", Today.AddDays(-29).ToString("yyyy-MM-dd")), ("Do", null))">30 dana</a> ·
+        <a href="@Model.Link(("PromenaOd", null), ("PromenaDo", "-5"))">samo pad bar 5%</a> ·
+        <a href="@Model.Link(("KvotaOd", "1.5"), ("KvotaDo", "3"))">kvote 1.50–3.00</a> ·
+        <a href="@Model.Link(("FerOd", "10"), ("FerDo", null))">bar 10% iznad fer</a>
+        @if (Model.Filtered) { <span> · prikazano @Model.Bets.Count od @Model.AllCount opklada</span> }
+    </div>
+</form>
 <h5>Da li se igra isplati?</h5>
 <details class="text-muted mb-3">
     <summary>Kako se ovo računa?</summary>
@@ -35,18 +80,28 @@
 }
 else
 {
-    var (css, text) = t.Count < StatsModel.MinSample
-        ? ("alert-warning", $"Premalo opklada za zaključak ({t.Count} od bar {StatsModel.MinSample}). Rezultat je za sada uglavnom sreća.")
-        : t.RoiPct - t.MarginPct > 0 ? ("alert-success", "Dosadašnji rezultat je u plusu i teško ga je objasniti samo srećom.")
-        : t.RoiPct + t.MarginPct < 0 ? ("alert-danger", "Dosadašnji rezultat je u minusu i teško ga je objasniti samo lošom srećom.")
-        : ("alert-warning", "Rezultat je i dalje u granicama slučajnosti. Ne može se reći da li se isplati.");
-    <div class="alert @css">@text</div>
+    var needed = t.NeededFor(t.RoiPct, t.MarginPct);
+    var (css, text) = t.RoiPct - t.MarginPct > 0 && t.Count >= StatsModel.MinSample ? ("alert-success", "Dosadašnji rezultat je u plusu i teško ga je objasniti samo srećom.")
+        : t.RoiPct + t.MarginPct < 0 && t.Count >= StatsModel.MinSample ? ("alert-danger", "Dosadašnji rezultat je u minusu i teško ga je objasniti samo lošom srećom.")
+        : ("alert-warning", $"Rezultat je još u granicama slučajnosti: {t.Count} opklada, zarada na uloženo {Ci(t.RoiPct, t.MarginPct)}."
+            + (needed is int nd && t.RoiPct > 0 && Math.Max(nd, StatsModel.MinSample) > t.Count ? $" Ako ovaj plus ostane isti, za pouzdan zaključak treba bar {Math.Max(nd, StatsModel.MinSample):#,0} opklada; veliki plus na malo opklada se obično smanji." : " Za pouzdan zaključak o zaradi obično treba bar 1.000 opklada.")
+            + " Raniji znak je prednost prema završnoj kvoti.");
+    var (clvCss, clvText) = t.ClosingPct is not double cp || t.ClosingMarginPct is not double cm || t.ClosingCount < 20 ? ("alert-secondary", "Prednost prema završnoj kvoti: premalo podataka.")
+        : cp - cm > 0 ? ("alert-success", $"Prednost prema završnoj kvoti je pouzdano u plusu ({Ci(cp, cm)}, {t.ClosingCount} opklada): kvote se uzimaju bolje od tržišta.")
+        : cp + cm < 0 ? ("alert-danger", $"Prednost prema završnoj kvoti je pouzdano u minusu ({Ci(cp, cm)}, {t.ClosingCount} opklada).")
+        : ("alert-warning", $"Prednost prema završnoj kvoti: {Ci(cp, cm)} na {t.ClosingCount} opklada, još nije pouzdana.");
+    <div class="alert @css mb-2">@text</div>
+    <div class="alert @clvCss">@clvText</div>
     <div class="row g-3 mb-4">
         <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Zarada / gubitak</div>
             <div class="fs-3 fw-semibold @Color((double)t.Profit)">@Money(t.Profit)</div>
             <form method="get" class="d-flex flex-wrap align-items-center gap-2 small">
-                <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
+                @foreach (var q in Model.Request.Query.Where(q => q.Key is not ("Ulog" or "handler")))
+                {
+                    <input type="hidden" name="@q.Key" value="@q.Value" />
+                }
+                @if (!Model.Request.Query.ContainsKey("Vrsta")) { <input type="hidden" name="Vrsta" value="@Model.Vrsta" /> }
                 <label for="ulog">Ulog</label>
                 <input id="ulog" name="Ulog" type="number" min="1" value="@Model.Ulog.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" class="form-control form-control-sm" style="width: 6rem" />
                 <button class="btn btn-sm btn-outline-secondary">Izračunaj</button>
@@ -65,26 +120,90 @@ else
         <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
             <div class="text-muted small">Prednost prema završnoj kvoti</div>
             <div class="fs-3 fw-semibold @Color(t.ClosingPct ?? 0)">@(t.ClosingPct is double c ? Pct(c) : "–")</div>
-            <div class="small">Prema poslednjoj Pinnacle kvoti bez marže. Trajan plus je najraniji znak da se isplati.</div>
+            <div class="small">@(t.ClosingMarginPct is double ccm ? $"Moguće odstupanje: ±{ccm:0.0}% · " : "")Prema poslednjoj Pinnacle kvoti bez marže.</div>
+        </div></div></div>
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Očekivano po fer kvoti</div>
+            <div class="fs-3 fw-semibold @Color(t.ExpectedPct ?? 0)">@(t.ExpectedPct is double ex ? Pct(ex) : "–")</div>
+            <div class="small">Prosečan plus iznad fer u trenutku pronalaska. Ostvareno: @Pct(t.RoiPct).</div>
+        </div></div></div>
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Najveći pad od vrha</div>
+            <div class="fs-3 fw-semibold @(Model.MaxDrawdown > 0 ? "down" : "")">@Money(-Model.MaxDrawdown)</div>
+            <div class="small">Koliko je zarada najviše pala od svog najvišeg nivoa.</div>
+        </div></div></div>
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Najduža serija gubitaka</div>
+            <div class="fs-3 fw-semibold">@Model.LongestLosing</div>
+            <div class="small">Uzastopno izgubljenih opklada. Za @t.Count opklada po kvoti oko @t.AvgOdds.ToString("0.00") očekuje se oko @Model.ExpectedLosingStreak i bez ikakvog problema.</div>
+        </div></div></div>
+        <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+            <div class="text-muted small">Prosečno dnevno</div>
+            <div class="fs-3 fw-semibold">@(Model.Days.Count > 0 ? (t.Count / (double)Model.Days.Count).ToString("0.0") : "–")</div>
+            <div class="small">opklada po danu sa opkladama (@Model.Days.Count dana) · u plusu @Model.Days.Count(d => d.Stats.Profit > 0) dana</div>
         </div></div></div>
     </div>
 
-    <details class="mb-4">
-    <summary class="h6">Detaljno: po sportu, ishodu, kvoti, vremenu i ligi</summary>
+    @if (Model.Curve.Count >= 2)
+    {
+        <h6>Kriva zarade</h6>
+        <div class="card card-body mb-4 p-2">
+            <div id="curve" class="position-relative" style="height: 220px"></div>
+            <div class="small text-muted px-1">Zbir zarade posle svake opklade, za ulog @Model.Ulog.ToString("#,0"). Pređi mišem preko krive za detalje.</div>
+        </div>
+        <script type="application/json" id="curve-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Curve.Select((x, i) => new
+        {
+            i = i + 1,
+            y = x.Cumulative * Model.Ulog,
+            d = Local(x.Bet.CommenceTimeUtc),
+            m = $"{x.Bet.HomeTeam} – {x.Bet.AwayTeam}",
+            s = StatsModel.OutcomeLabel(x.Bet),
+            k = x.Bet.DomesticPrice,
+            w = x.Bet.Result == BetResult.Won,
+        })))</script>
+    }
+
+    <details class="mb-4" open="@(Model.Days.Count <= 14)">
+    <summary class="h6">Po danu</summary>
+    <div class="table-responsive" style="max-height: 420px">
+    <table class="table table-sm bg-white mt-1">
+        <thead class="table-light"><tr><th>Dan</th><th class="text-end">Dobijeno</th><th class="text-end">Prosečna kvota</th><th class="text-end">Zarada</th><th class="text-end">Na uloženo</th><th class="text-end">Ukupno do tada</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var (day, st, cum) in Model.Days)
+        {
+            var ds = day.ToString("yyyy-MM-dd");
+            <tr><td>@day.ToString("dd.MM.yyyy") <span class="text-muted small">@(day.DayOfWeek switch { DayOfWeek.Monday => "pon", DayOfWeek.Tuesday => "uto", DayOfWeek.Wednesday => "sre", DayOfWeek.Thursday => "čet", DayOfWeek.Friday => "pet", DayOfWeek.Saturday => "sub", _ => "ned" })</span></td>
+                <td class="odds text-end">@st.Won / @st.Count</td><td class="odds text-end">@st.AvgOdds.ToString("0.00")</td>
+                <td class="odds text-end @Color((double)st.Profit)">@Money(st.Profit)</td><td class="odds text-end">@Pct(st.RoiPct)</td>
+                <td class="odds text-end @Color((double)cum)">@Money(cum)</td>
+                <td class="text-end"><a class="small" href="@Model.Link(("Od", ds), ("Do", ds))">samo taj dan</a></td></tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    </details>
+
+    <details class="mb-4" open>
+    <summary class="h6">Detaljno: po sportu, ishodu, kvoti, promeni, plusu, vremenu i ligi</summary>
+    <div class="small text-muted mb-2">„Završna“ je prednost prema završnoj Pinnacle fer kvoti. Grupe sa malo opklada su skoro uvek sreća: gledaj odstupanje (±).</div>
     <div class="row g-3 mt-1">
     @foreach (var g in Model.Groups)
     {
-        <div class="col-lg-4">
+        <div class="col-lg-6 col-xxl-4">
             <h6>@g.Title</h6>
+            <div class="table-responsive" style="@(g.Rows.Count > 12 ? "max-height: 420px" : "")">
             <table class="table table-sm bg-white">
-                <thead class="table-light"><tr><th></th><th class="text-end">Dobijeno</th><th class="text-end">Zarada</th><th class="text-end">Na uloženo</th></tr></thead>
+                <thead class="table-light"><tr><th></th><th class="text-end">Dobijeno</th><th class="text-end">Zarada</th><th class="text-end">Na uloženo</th><th class="text-end">Završna</th></tr></thead>
                 <tbody>
                 @foreach (var (name, st) in g.Rows)
                 {
-                    <tr><td>@name</td><td class="odds text-end">@st.Won / @st.Count</td><td class="odds text-end @Color((double)st.Profit)">@Money(st.Profit)</td><td class="odds text-end">@Pct(st.RoiPct)</td></tr>
+                    <tr><td>@name</td><td class="odds text-end">@st.Won / @st.Count</td><td class="odds text-end @Color((double)st.Profit)">@Money(st.Profit)</td>
+                        <td class="odds text-end" title="Moguće odstupanje ±@st.MarginPct.ToString("0.0")%">@Pct(st.RoiPct) <span class="text-muted small">±@st.MarginPct.ToString("0")</span></td>
+                        <td class="odds text-end @Color(st.ClosingPct ?? 0)">@(st.ClosingPct is double gc ? Pct(gc) : "–")</td></tr>
                 }
                 </tbody>
             </table>
+            </div>
         </div>
     }
     </div>
@@ -143,3 +262,83 @@ else
     </tbody>
 </table>
 </div>
+
+@section Scripts {
+<script>
+// Kriva zarade: jedna linija, nulta linija i oznaka za miš (pomoćna linija + opis opklade).
+(() => {
+    const el = document.getElementById('curve'), src = document.getElementById('curve-data');
+    if (!el || !src) return;
+    const pts = JSON.parse(src.textContent);
+    const fmt = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString('sr-RS');
+    const tip = document.createElement('div');
+    tip.className = 'curve-tip small';
+    tip.style.cssText = 'position:absolute;pointer-events:none;display:none;background:#fff;border:1px solid #d0d5dd;border-radius:6px;padding:4px 8px;box-shadow:0 2px 6px rgba(0,0,0,.12);white-space:nowrap;z-index:2';
+    const ns = 'http://www.w3.org/2000/svg';
+    const mk = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+
+    function draw() {
+        el.querySelectorAll('svg').forEach(s => s.remove());
+        const W = el.clientWidth, H = el.clientHeight, L = 56, R = 12, T = 10, B = 22;
+        const ys = pts.map(p => p.y), min = Math.min(0, ...ys), max = Math.max(0, ...ys), span = (max - min) || 1;
+        const x = i => L + (W - L - R) * (pts.length === 1 ? 0 : i / (pts.length - 1));
+        const y = v => T + (H - T - B) * (1 - (v - min) / span);
+        const svg = mk('svg', { width: W, height: H, role: 'img', 'aria-label': 'Kriva zarade' });
+
+        // Tri pomoćne vrednosti na osi: najniža, nula, najviša
+        for (const v of [...new Set([min, 0, max])]) {
+            svg.append(mk('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? '#98a2b3' : '#eaecf0', 'stroke-width': 1 }));
+            const t = mk('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#667085' });
+            t.textContent = v === 0 ? '0' : fmt(v);
+            svg.append(t);
+        }
+        const tl = mk('text', { x: W - R, y: H - 6, 'text-anchor': 'end', 'font-size': 11, fill: '#667085' });
+        tl.textContent = pts.length + '. opklada';
+        svg.append(tl);
+        const t0 = mk('text', { x: L, y: H - 6, 'font-size': 11, fill: '#667085' });
+        t0.textContent = pts[0].d;
+        svg.append(t0);
+
+        svg.append(mk('polyline', {
+            points: pts.map((p, i) => x(i) + ',' + y(p.y)).join(' '),
+            fill: 'none', stroke: '#2563eb', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+        }));
+        const last = pts[pts.length - 1];
+        svg.append(mk('circle', { cx: x(pts.length - 1), cy: y(last.y), r: 4, fill: '#2563eb', stroke: '#fff', 'stroke-width': 2 }));
+
+        const guide = mk('line', { y1: T, y2: H - B, stroke: '#667085', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+        const dot = mk('circle', { r: 5, fill: '#2563eb', stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' });
+        svg.append(guide, dot);
+        const hit = mk('rect', { x: L, y: 0, width: W - L - R, height: H, fill: 'transparent' });
+        svg.append(hit);
+
+        const show = ev => {
+            const r = svg.getBoundingClientRect(), cx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+            const i = Math.max(0, Math.min(pts.length - 1, Math.round((cx - L) / (W - L - R) * (pts.length - 1))));
+            const p = pts[i], px = x(i), py = y(p.y);
+            guide.setAttribute('x1', px); guide.setAttribute('x2', px); guide.setAttribute('visibility', 'visible');
+            dot.setAttribute('cx', px); dot.setAttribute('cy', py); dot.setAttribute('visibility', 'visible');
+            tip.innerHTML = '';
+            const line = (txt, b) => { const d = document.createElement('div'); if (b) d.style.fontWeight = '600'; d.textContent = txt; tip.append(d); };
+            line(`#${p.i} · ${p.d}`, false);
+            line(p.m, true);
+            line(`${p.s} @@ ${p.k.toFixed(2)} · ${p.w ? 'dobitna' : 'gubitna'}`, false);
+            line(`Ukupno: ${fmt(p.y)}`, true);
+            tip.style.display = 'block';
+            const tw = tip.offsetWidth;
+            tip.style.left = Math.min(W - tw - 4, Math.max(4, px + 12 > W - tw - 4 ? px - tw - 12 : px + 12)) + 'px';
+            tip.style.top = Math.max(0, py - 40) + 'px';
+        };
+        const hide = () => { tip.style.display = 'none'; guide.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+        hit.addEventListener('mousemove', show);
+        hit.addEventListener('touchstart', show, { passive: true });
+        hit.addEventListener('touchmove', show, { passive: true });
+        hit.addEventListener('mouseleave', hide);
+        el.prepend(svg);
+        el.append(tip);
+    }
+    draw();
+    let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 150); });
+})();
+</script>
+}
