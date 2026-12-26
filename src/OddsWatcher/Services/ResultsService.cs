@@ -50,7 +50,7 @@ public class ResultsService(IHttpClientFactory httpFactory, TimeProvider clock)
         if (_days.TryGetValue((sport, day), out var c) && now - c.FetchedUtc < RefreshEvery) return c.Items;
 
         var data = await httpFactory.CreateClient(nameof(ResultsService))
-            .GetFromJsonAsync<Day>($"v1/api/app/date/{sport.Path}/{day:yyyyMMdd}/0?MD=1", ct);
+            .GetFromJsonAsync<Day>($"v1/api/app/date/{sport.ResultsPath ?? sport.Path}/{day:yyyyMMdd}/0?MD=1", ct);
         var items = (data?.Stages ?? throw new InvalidDataException("neočekivan odgovor"))
             .SelectMany(s => (s.Events ?? []).Select(e => Parse(sport, s, e))).OfType<Item>().ToList();
 
@@ -65,7 +65,7 @@ public class ResultsService(IHttpClientFactory httpFactory, TimeProvider clock)
         if (!DateTime.TryParseExact(e.Start.ToString(CultureInfo.InvariantCulture), "yyyyMMddHHmmss", CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var start)) return null;
 
-        // Fudbalske opklade važe za 90 minuta, a košarkaške sa produžecima.
+        // Fudbalske opklade važe za 90 minuta, hokejaške za 60, a košarkaške sa produžecima.
         var (h, a) = sport.ThreeWay ? (e.HomeRegular ?? e.HomeTotal, e.AwayRegular ?? e.AwayTotal) : (e.HomeTotal, e.AwayTotal);
         const int finished = 2; // 0 nije počeo, 1 u toku, 3+ odložen, otkazan ili prekinut
         (int, int)? score = e.Phase == finished && int.TryParse(h, out var x) && int.TryParse(a, out var y) ? (x, y) : null;

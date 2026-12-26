@@ -145,6 +145,7 @@ public class AppSettings
     public decimal GoalsLine { get; set; } = 2.5m;
     public bool TrackBasketball { get; set; } = true;
     public bool TrackTennis { get; set; } = true;
+    public bool TrackHockey { get; set; } = true;
 
     // Alarm
     /// <summary>Koliko % Mozzart kvota mora da bude iznad Pinnacle kvote bez marže.</summary>

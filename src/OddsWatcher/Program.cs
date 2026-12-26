@@ -105,6 +105,9 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('Settings', 'TrackBasketball') IS NULL
         ALTER TABLE [Settings] ADD [TrackBasketball] bit NOT NULL DEFAULT 1, [TrackTennis] bit NOT NULL DEFAULT 1;
 
+        IF COL_LENGTH('Settings', 'TrackHockey') IS NULL
+        ALTER TABLE [Settings] ADD [TrackHockey] bit NOT NULL DEFAULT 1;
+
         IF COL_LENGTH('Settings', 'EarlyStats') IS NULL
         ALTER TABLE [Settings] ADD [EarlyStats] bit NOT NULL DEFAULT 1, [EarlyMinEvPct] decimal(6,2) NOT NULL DEFAULT 10, [EarlyWindowHours] int NOT NULL DEFAULT 3;
 

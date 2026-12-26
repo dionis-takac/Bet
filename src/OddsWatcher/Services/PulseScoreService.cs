@@ -59,7 +59,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     public string? LastError => _states.Where(x => x.Value.Error is not null).Select(x => $"{x.Key.Name}: {x.Value.Error}").FirstOrDefault();
 
     static bool Enabled(Sport sport, AppSettings s) =>
-        sport == Sport.Football ? s.Track1X2 || s.TrackGoals : sport == Sport.Basketball ? s.TrackBasketball : s.TrackTennis;
+        sport == Sport.Football ? s.Track1X2 || s.TrackGoals : sport == Sport.Basketball ? s.TrackBasketball : sport == Sport.Hockey ? s.TrackHockey : s.TrackTennis;
 
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -121,6 +121,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             if (wide) state.NextWideUtc = Due(early) is var d && d > started + WideInterval ? d : started + WideInterval;
             if (s.EarlyStats && state.NextWideUtc < next) next = state.NextWideUtc;
             state.NextDueUtc = next > now ? next : now;
+            if (sport.MinInterval is { } gap && state.NextDueUtc < started + gap) state.NextDueUtc = started + gap;
             state.LastFetchUtc = started;
             state.Active = true;
             state.Error = null;
@@ -287,13 +288,14 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             yield return (WatcherEngine.MarketWinner, "2", null, w[1]);
             yield break;
         }
-        if (s.Track1X2 && Winner(sport, e) is { } r)
+        // Podešavanja 1/X/2 i golova važe samo za fudbal; hokej ima samo 1/X/2.
+        if ((sport != Sport.Football || s.Track1X2) && Winner(sport, e) is { } r)
         {
             yield return (WatcherEngine.Market1X2, "1", null, r[0]);
             yield return (WatcherEngine.Market1X2, "X", null, r[1]);
             yield return (WatcherEngine.Market1X2, "2", null, r[2]);
         }
-        if (s.TrackGoals && Open(e, "OVER_UNDER", s.GoalsLine, "UNDER", "OVER") is { } g)
+        if (sport == Sport.Football && s.TrackGoals && Open(e, "OVER_UNDER", s.GoalsLine, sport.Period, "UNDER", "OVER") is { } g)
         {
             yield return (WatcherEngine.MarketGoals, "U", s.GoalsLine, g[0]);
             yield return (WatcherEngine.MarketGoals, "O", s.GoalsLine, g[1]);
@@ -302,14 +304,14 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
 
     /// <summary>Bez nerešenog se uzima samo tržište koje ga ni nema (Mozzart za košarku ima i 1/X/2 bez produžetaka).</summary>
     static decimal[]? Winner(Sport sport, PsEvent e) => sport.ThreeWay
-        ? Open(e, "MATCH_RESULT", null, "HOME", "DRAW", "AWAY")
-        : Open(e with { Markets = e.Markets?.Where(m => m.Selections?.Any(x => x.CanonicalOutcome == "DRAW") != true).ToList() }, "MATCH_RESULT", null, "HOME", "AWAY");
+        ? Open(e, "MATCH_RESULT", null, sport.Period, "HOME", "DRAW", "AWAY")
+        : Open(e with { Markets = e.Markets?.Where(m => m.Selections?.Any(x => x.CanonicalOutcome == "DRAW") != true).ToList() }, "MATCH_RESULT", null, sport.Period, "HOME", "AWAY");
 
-    static decimal[]? Open(PsEvent e, string market, decimal? line, params string[] outcomes)
+    static decimal[]? Open(PsEvent e, string market, decimal? line, string period, params string[] outcomes)
     {
         foreach (var m in e.Markets ?? [])
         {
-            if (m.CanonicalMarket != market || m.Period != "FULL_TIME" || m.IsActive == false || (line is not null && m.Line != line)) continue;
+            if (m.CanonicalMarket != market || m.Period != period || m.IsActive == false || (line is not null && m.Line != line)) continue;
             var odds = outcomes.Select(o => m.Selections?.FirstOrDefault(x => x.CanonicalOutcome == o && x.IsActive != false)?.Odds ?? 0m).ToArray();
             if (odds.All(o => o > 1m)) return odds.Select(o => Math.Round(o, 3)).ToArray();
         }
