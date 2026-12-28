@@ -10,7 +10,8 @@ public static partial class TeamMatcher
     const double MinTeam = 0.5, MinSum = 1.5;
 
     static readonly HashSet<string> Noise =
-        ["fc", "fk", "cf", "sc", "ac", "afc", "sk", "if", "bk", "club", "cd", "ud", "as", "ss", "nk", "sv", "the", "al", "de", "women", "w"];
+        ["fc", "fk", "cf", "sc", "ac", "afc", "sk", "if", "bk", "club", "cd", "ud", "as", "ss", "nk", "sv", "the", "al", "de", "women", "w",
+         "hc", "hk", "bc", "kk"];
 
     public record Team2(string League, string Home, string Away, DateTime StartUtc);
 
@@ -46,14 +47,16 @@ public static partial class TeamMatcher
     }
 
     /// <summary>
-    /// Isto vreme i jedan tim potpuno istog imena: "KCB – Kenya Police" i "Kenya Commercial Bank – Kenya Police".
-    /// Dovoljno za rezultat, jer isti tim ne igra dva meča odjednom; za kvote se koristi samo <see cref="Pair"/>.
+    /// Isto vreme i jedan tim praktično istog imena: "KCB – Kenya Police" i "Kenya Commercial Bank – Kenya Police",
+    /// "Connahs Quay Nomads – The New Saints" i "Connah's Quay – TNS". Dovoljno za rezultat, jer isti tim ne igra dva meča odjednom
+    /// (i koristi se samo kad je takav meč jedan); za kvote se koristi samo <see cref="Pair"/>.
     /// </summary>
     public static bool SharesTeam(Team2 a, Team2 b, TimeSpan maxTimeDiff)
     {
         var (x, y) = (Prepare(a, false), Prepare(b, false));
-        return (x.Start - y.Start).Duration() <= maxTimeDiff && x.Tag == y.Tag && (x.Home == y.Home || x.Away == y.Away);
+        return (x.Start - y.Start).Duration() <= maxTimeDiff && x.Tag == y.Tag && (Similarity(x.Home, y.Home) >= SameTeam || Similarity(x.Away, y.Away) >= SameTeam);
     }
+    const double SameTeam = 0.8;
 
     record Key(string Home, string Away, string Tag, DateTime Start);
 
@@ -73,7 +76,9 @@ public static partial class TeamMatcher
 
     static string Normalize(string s)
     {
-        s = s.ToLowerInvariant().Replace("đ", "dj").Replace('ø', 'o').Replace('ı', 'i').Replace('ł', 'l');
+        // Apostrof se briše ("Connah's" = "Connahs"), a "oe", "ae", "ue" su ö, ä, ü ("Oerebro", "Vaexjoe" = "Orebro", "Vaxjo").
+        s = s.ToLowerInvariant().Replace("đ", "dj").Replace('ø', 'o').Replace('ı', 'i').Replace('ł', 'l').Replace("'", "").Replace("’", "")
+            .Replace("oe", "o").Replace("ae", "a").Replace("ue", "u");
         var sb = new StringBuilder();
         foreach (var c in s.Normalize(NormalizationForm.FormD))
             if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
