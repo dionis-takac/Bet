@@ -3,20 +3,23 @@ using OddsWatcher.Data;
 
 namespace OddsWatcher.Services;
 
+/// <summary>Šta Statistika piše uz opkladu na čekanju čiji je meč počeo; Live je true dok stiže rezultat uživo.</summary>
+public record LiveView(string Text, bool Live);
+
 /// <summary>
-/// Rezultat uživo za opklade na čekanju čiji je meč u toku, na svaki minut, za prikaz u statistici.
+/// Na svaki minut, za opklade na čekanju čiji je meč počeo: rezultat uživo za Statistiku, a čim se meč završi i upis ishoda,
+/// bez čekanja obračuna u ciklusu (ValueBetService, tek 1 h 50 min posle početka i ne noću).
 /// LiveScore je besplatan i bez ključa (isti kao za konačne rezultate, ResultsService), a jedan zahtev daje sve mečeve sporta za taj dan.
-/// Zahtev ide samo dok postoji takva opklada; konačan ishod i dalje upisuje ValueBetService.
+/// Zahtev ide samo dok postoji takva opklada. Slabije lige LiveScore često ne prati uživo; tada se ishod upiše kad on unese rezultat.
 /// </summary>
-public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsService results, TimeProvider clock, ILogger<LiveScoresWorker> log) : BackgroundService
+public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsService results, WatcherState state, TimeProvider clock, ILogger<LiveScoresWorker> log) : BackgroundService
 {
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
     /// <summary>Koliko posle početka se meč smatra mogućim da je još u toku (košarka sa produžecima, prekidi).</summary>
     static readonly TimeSpan MaxDuration = TimeSpan.FromHours(4);
 
-    /// <summary>Trenutni rezultat po ID-u meča; meča nema dok ne počne i čim se završi.</summary>
-    public IReadOnlyDictionary<string, LiveScore> Current { get; private set; } = new Dictionary<string, LiveScore>();
-    public DateTime? UpdatedUtc { get; private set; }
+    /// <summary>Prikaz po ID-u meča, za opklade na čekanju čiji je meč počeo.</summary>
+    public IReadOnlyDictionary<string, LiveView> Current { get; private set; } = new Dictionary<string, LiveView>();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -35,23 +38,47 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var from = now - MaxDuration;
-        List<ValueBet> bets;
-        await using (var db = await dbf.CreateDbContextAsync(ct))
-            bets = await db.ValueBets.AsNoTracking()
-                .Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= now && v.CommenceTimeUtc >= from).ToListAsync(ct);
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        var bets = await db.ValueBets.Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= now && v.CommenceTimeUtc >= from).ToListAsync(ct);
 
-        var live = new Dictionary<string, LiveScore>();
+        var view = new Dictionary<string, LiveView>();
         foreach (var g in bets.GroupBy(v => (Sport: Sport.Of(v.SportKey), Day: DateOnly.FromDateTime(v.CommenceTimeUtc))))
         {
-            // Greška jednog sporta ne briše ostale; njegovi mečevi samo ovaj put nemaju rezultat uživo.
-            try
+            Dictionary<string, MatchState> states;
+            // Greška jednog sporta ne briše ostale; njegovi mečevi samo ovaj put nemaju stanje.
+            try { states = await results.StatesAsync(g.Key.Sport, g.Key.Day, g, Every - TimeSpan.FromSeconds(5), ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                foreach (var (id, score) in await results.LiveAsync(g.Key.Sport, g.Key.Day, g, Every - TimeSpan.FromSeconds(5), ct))
-                    live[id] = score;
+                log.LogWarning("Rezultati uživo, {Sport}: {Message}", g.Key.Sport.Name, ex.Message);
+                continue;
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Rezultati uživo, {Sport}: {Message}", g.Key.Sport.Name, ex.Message); }
+
+            foreach (var v in g)
+            {
+                if (!states.TryGetValue(v.MatchId, out var m)) { view[v.MatchId] = new("u toku · nije nađen na LiveScore-u", false); continue; }
+                if (m.Final is { } f)
+                {
+                    // Završen: ishod odmah, isto kao u ValueBetService.
+                    (v.HomeScore, v.AwayScore) = f;
+                    v.Result = ValueBetService.Outcome(v, f.Home, f.Away);
+                    v.SettledUtc = now;
+                    continue;
+                }
+                view[v.MatchId] = m switch
+                {
+                    { Live: { } l } => new($"uživo {l.Home}:{l.Away}" + (l.Status is { Length: > 0 } st ? $" · {st}" : ""), true),
+                    { Phase: 0 } => new("u toku · nema rezultata uživo", false),
+                    { Phase: >= 3 } => new("odložen ili prekinut", false),
+                    _ => new("u toku", false),
+                };
+            }
         }
-        Current = live;
-        UpdatedUtc = now;
+        var settled = db.ChangeTracker.Entries<ValueBet>().Count(e => e.State == EntityState.Modified);
+        if (settled > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            state.Add($"Statistika: {settled} obračunato čim su mečevi završeni.");
+        }
+        Current = view;
     }
 }

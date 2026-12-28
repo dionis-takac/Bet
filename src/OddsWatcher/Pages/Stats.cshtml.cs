@@ -173,11 +173,11 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     }
 
     /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Kad automatski rezultat stigne (do 7 dana posle meča), on zamenjuje ručni.</summary>
-    /// <summary>Tekst rezultata uživo za meč u toku, npr. „uživo 2:1 · 74'“; null ako meč nije u toku.</summary>
-    public string? LiveText(string matchId) => live.Current.TryGetValue(matchId, out var x) ? $"uživo {x.Home}:{x.Away}" + (x.Status is { Length: > 0 } st ? $" · {st}" : "") : null;
+    /// <summary>Šta piše uz opkladu na čekanju čiji je meč počeo (npr. „uživo 2:1 · 74'“); null ako meč nije počeo.</summary>
+    public LiveView? Live(string matchId) => live.Current.GetValueOrDefault(matchId);
 
-    /// <summary>Rezultati uživo za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
-    public IActionResult OnGetLive() => new JsonResult(live.Current.Keys.ToDictionary(id => id, id => LiveText(id)));
+    /// <summary>Isto za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
+    public IActionResult OnGetLive() => new JsonResult(live.Current.ToDictionary(x => x.Key, x => new { text = x.Value.Text, live = x.Value.Live }));
 
     public async Task<IActionResult> OnPostResultAsync(long id, BetResult ishod, CancellationToken ct)
     {

@@ -57,7 +57,7 @@ Posebna kartica „Rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10
 Konačni rezultati se uzimaju sa LiveScore-a (`ResultsService`), besplatno i bez ključa: jedan zahtev po sportu i danu, od 1 h i 50 min posle početka, pa na 15 min dok meč ne završi. Ne troše PulseScore pozive.
 Za fudbal važi rezultat posle 90 minuta, za hokej posle 60 minuta, a za košarku sa produžecima. Meč koji se ne nađe ni posle 24 h se poništava.
 Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na čekanju, a alarmi rade i dalje.
-Dok je meč u toku, opklada na čekanju u Statistici pokazuje rezultat uživo (npr. „uživo 2:1 · 74'“), sa iste adrese na svaki minut (`LiveScoresWorker`): jedan zahtev po sportu, i samo dok postoji takva opklada. Strana ga osvežava sama.
+Dok je meč u toku, opklada na čekanju u Statistici pokazuje rezultat uživo (npr. „uživo 2:1 · 74'“), sa iste adrese na svaki minut (`LiveScoresWorker`): jedan zahtev po sportu, i samo dok postoji takva opklada. Strana ga osvežava sama. Čim LiveScore javi da je meč završen, ishod se odmah upisuje (i noću). Slabije lige LiveScore često ne prati uživo; tada piše „u toku · nema rezultata uživo“, a ishod se upiše kad on unese rezultat.
 Ishod bez rezultata meča (upisan ručno ili poništen jer meč nije nađen) automatski se zamenjuje čim rezultat stigne, do 7 dana posle meča. U svakoj listi je najviše jedna opklada po meču.
 
 ## MaxBet i Starbet

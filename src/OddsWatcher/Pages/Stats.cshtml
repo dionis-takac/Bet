@@ -237,7 +237,7 @@ else
             <td data-label="@PulseScoreService.BookName(b.DomesticBookmaker)" class="odds"><b>@b.DomesticPrice.ToString("0.00")</b></td>
             <td data-label="Iznad fer" class="odds" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")</td>
             <td data-label="Završna" class="odds">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
-            <td data-label="Rezultat">@if (b.Result == BetResult.Pending) { <span data-live="@b.MatchId" class="@(Model.LiveText(b.MatchId) is null ? "" : "live")">@(Model.LiveText(b.MatchId) ?? "Čeka")</span> } else { <text>@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", _ => "Poništena" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</text> }</td>
+            <td data-label="Rezultat">@if (b.Result == BetResult.Pending) { <span data-live="@b.MatchId" data-started="@(Model.Live(b.MatchId) is null ? null : "1")" class="@(Model.Live(b.MatchId) is { Live: true } ? "live" : "")">@(Model.Live(b.MatchId)?.Text ?? "Čeka")</span> } else { <text>@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", _ => "Poništena" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</text> }</td>
             <td data-label="Zarada" class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
             <td class="text-nowrap stack-actions">
                 @if (b.CommenceTimeUtc <= DateTime.UtcNow)
@@ -273,7 +273,7 @@ else
 
 @section Scripts {
 <script>
-// Rezultati uživo: na minut, samo dok na strani ima opklada na čekanju.
+// Rezultati uživo i stanje mečeva u toku: na minut, samo dok na strani ima opklada na čekanju.
 (() => {
     const cells = [...document.querySelectorAll('[data-live]')];
     if (cells.length === 0) return;
@@ -284,8 +284,10 @@ else
             const live = await r.json();
             for (const c of cells) {
                 const t = live[c.dataset.live];
-                c.textContent = t ?? 'Čeka';
-                c.classList.toggle('live', !!t);
+                // Meč koji je bio u toku, a više ga nema na spisku, upravo je obračunat.
+                c.textContent = t ? t.text : c.dataset.started ? 'završeno · osveži stranu' : 'Čeka';
+                if (t) c.dataset.started = '1';
+                c.classList.toggle('live', !!t?.live);
             }
         } catch { }
     }, 60000);

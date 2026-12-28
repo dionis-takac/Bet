@@ -8,6 +8,9 @@ namespace OddsWatcher.Services;
 /// <summary>Trenutni rezultat meča u toku; Status je minut ili deo igre sa LiveScore-a (npr. „74'“, „HT“, „Q3“).</summary>
 public record LiveScore(int Home, int Away, string Status);
 
+/// <summary>Stanje meča na LiveScore-u: Phase 0 nije počeo, 1 u toku, 2 završen, 3+ odložen, otkazan ili prekinut; Final je rezultat za opkladu.</summary>
+public record MatchState(int Phase, LiveScore? Live, (int Home, int Away)? Final);
+
 /// <summary>
 /// Konačni rezultati sa LiveScore-a: jedan poziv vraća sve mečeve jednog sporta za ceo dan. Ne troši PulseScore pozive
 /// i ne zauzima njegov red (na Starteru 1 poziv u minutu), pa rezultati ne usporavaju kvote.
@@ -27,7 +30,7 @@ public class ResultsService(IHttpClientFactory httpFactory, TimeProvider clock)
     record Day([property: JsonPropertyName("Stages")] List<Stage>? Stages);
 
     /// <summary>Meč sa spiska; rezultat je null dok se ne završi, a Live je trenutni rezultat i stanje (npr. „74'“, „HT“) dok traje.</summary>
-    record Item(TeamMatcher.Team2 Key, (int Home, int Away)? Score, LiveScore? Live);
+    record Item(TeamMatcher.Team2 Key, (int Home, int Away)? Score, LiveScore? Live, int Phase);
 
     readonly Dictionary<(Sport, DateOnly), (DateTime FetchedUtc, List<Item> Items)> _days = [];
     // Konačne rezultate traži ciklus, a uživo LiveScoresWorker, pa keš dele.
@@ -37,9 +40,9 @@ public class ResultsService(IHttpClientFactory httpFactory, TimeProvider clock)
     public async Task<Dictionary<string, (int Home, int Away)>> FindAsync(Sport sport, DateOnly dayUtc, IEnumerable<ValueBet> bets, CancellationToken ct) =>
         Match(sport, bets, await DayAsync(sport, dayUtc, RefreshEvery, ct)).Where(p => p.Value.Score is not null).ToDictionary(p => p.Key, p => p.Value.Score!.Value);
 
-    /// <summary>Trenutni rezultat mečeva u toku po ID-u, sa spiska starog najviše maxAge (jedan zahtev po sportu i danu).</summary>
-    public async Task<Dictionary<string, LiveScore>> LiveAsync(Sport sport, DateOnly dayUtc, IEnumerable<ValueBet> bets, TimeSpan maxAge, CancellationToken ct) =>
-        Match(sport, bets, await DayAsync(sport, dayUtc, maxAge, ct)).Where(p => p.Value.Live is not null).ToDictionary(p => p.Key, p => p.Value.Live!);
+    /// <summary>Stanje uparenih mečeva po ID-u, sa spiska starog najviše maxAge (jedan zahtev po sportu i danu); meča koji nije nađen nema.</summary>
+    public async Task<Dictionary<string, MatchState>> StatesAsync(Sport sport, DateOnly dayUtc, IEnumerable<ValueBet> bets, TimeSpan maxAge, CancellationToken ct) =>
+        Match(sport, bets, await DayAsync(sport, dayUtc, maxAge, ct)).ToDictionary(p => p.Key, p => new MatchState(p.Value.Phase, p.Value.Live, p.Value.Score));
 
     static Dictionary<string, Item> Match(Sport sport, IEnumerable<ValueBet> bets, List<Item> items)
     {
@@ -90,6 +93,6 @@ public class ResultsService(IHttpClientFactory httpFactory, TimeProvider clock)
         (int, int)? score = e.Phase == finished && int.TryParse(h, out var x) && int.TryParse(a, out var y) ? (x, y) : null;
         // Uživo ukupan rezultat (sa produžecima, ako ih ima); konačan za opkladu je gore.
         var current = e.Phase == live && int.TryParse(e.HomeTotal, out var lh) && int.TryParse(e.AwayTotal, out var la) ? new LiveScore(lh, la, e.Status ?? "") : null;
-        return new(new($"{s.Country} {s.Name}", home, away, start), score, current);
+        return new(new($"{s.Country} {s.Name}", home, away, start), score, current, e.Phase);
     }
 }
