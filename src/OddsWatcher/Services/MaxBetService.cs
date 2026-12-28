@@ -80,7 +80,8 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
         var counts = string.Join(", ", Codes.Keys.Where(_latest.ContainsKey).Select(x => $"{x.Icon} {_latest[x].Matches.Count}"));
         var ok = LastSuccessUtc is { } t ? $"poslednje preuzimanje {L(t)} ({counts})" : "još nije preuzeto";
         var blocked = BlockedUntilUtc > clock.GetUtcNow().UtcDateTime ? $", pauza do {L(BlockedUntilUtc)}" : "";
-        return $"MaxBet: {ok}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
+        var via = config["MaxBet:Proxy"] is { Length: > 0 } p ? $" · preko {p}" : "";
+        return $"MaxBet: {ok}{via}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
     }
 
     /// <summary>Poslednja ponuda sporta, ili prazno ako je starija od maxAge (preuzimanje ne radi ili je blokirano).</summary>

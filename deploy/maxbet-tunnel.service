@@ -1,0 +1,18 @@
+# Na uređaju kod kuće (Raspberry Pi, mini PC): drži SOCKS tunel do servera, pa MaxBet zahtevi sa servera izlaze sa kućne IP adrese.
+# Umesto IP upiši adresu servera. Postavljanje: deploy/README.md, „MaxBet preko kućne veze“.
+[Unit]
+Description=OddsWatcher: MaxBet tunel do servera
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ssh -N -i /etc/oddswatcher/maxbet-tunnel \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/etc/oddswatcher/known_hosts \
+    -R 172.17.0.1:1080 tunnel@IP
+# Posle pada interneta ili restarta servera ponovo za 30 s.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

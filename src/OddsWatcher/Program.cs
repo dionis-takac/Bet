@@ -40,11 +40,15 @@ builder.Services.AddHttpClient(nameof(MaxBetService), c =>
         c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("sr-RS,sr;q=0.9,en-US;q=0.8,en;q=0.7");
         c.DefaultRequestHeaders.Referrer = new Uri(MaxBetService.Referer);
     })
+    // MaxBet:Proxy (npr. socks5://host.docker.internal:1080) šalje MaxBet zahteve kroz SSH tunel do uređaja kod kuće,
+    // jer Cloudflare odbija adrese iz data centra; uputstvo je u deploy/README.md.
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {
         AutomaticDecompression = System.Net.DecompressionMethods.All,
         UseCookies = true,
         CookieContainer = new System.Net.CookieContainer(),
+        Proxy = builder.Configuration["MaxBet:Proxy"] is { Length: > 0 } proxy ? new System.Net.WebProxy(proxy) : null,
+        UseProxy = !string.IsNullOrEmpty(builder.Configuration["MaxBet:Proxy"]),
     })
     .SetHandlerLifetime(Timeout.InfiniteTimeSpan); // isti handler, pa i isti kolačići i otvorena veza
 builder.Services.AddSingleton<MaxBetService>();

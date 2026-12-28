@@ -77,6 +77,31 @@ Bez javne strane može i kroz SSH tunel. **Laptop:** `ssh -L 8052:localhost:5052
 
 Ponovi korak 2, pa na **serveru**: `cd /opt/oddswatcher && tar -xzf oddswatcher.tar.gz && docker compose up -d --build`. `.env` i baza ostaju.
 
+## MaxBet preko kućne veze
+
+Cloudflare odbija MaxBet zahteve sa servera (adresa iz data centra), a sa kućne veze ih pušta. Zato uređaj kod kuće (Raspberry Pi, mini PC) drži SSH tunel do servera, a aplikacija šalje samo MaxBet zahteve kroz njega. Ostalo ide direktno sa servera.
+Ključ uređaja sme samo da otvori taj tunel, na `172.17.0.1:1080`; ta adresa postoji samo na serveru, za Docker.
+
+**Laptop** (ključ za uređaj, jednom):
+```powershell
+ssh-keygen -t ed25519 -N '""' -C maxbet-tunnel -f $HOME\.ssh\maxbet-tunnel
+scp $HOME\.ssh\maxbet-tunnel.pub root@IP:/opt/oddswatcher/
+```
+**Server** (jednom): `cd /opt/oddswatcher && bash deploy/tunnel-server.sh maxbet-tunnel.pub`
+
+**Uređaj** (Linux sa systemd-om; ključ i servis prebaci sa laptopa, npr. `scp $HOME\.ssh\maxbet-tunnel deploy\maxbet-tunnel.service pi@UREDJAJ:`):
+```bash
+sudo install -d -m 700 /etc/oddswatcher
+sudo install -m 600 maxbet-tunnel /etc/oddswatcher/
+sed -i 's/tunnel@IP/tunnel@ADRESA_SERVERA/' maxbet-tunnel.service
+sudo install -m 644 maxbet-tunnel.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now maxbet-tunnel
+systemctl status maxbet-tunnel --no-pager
+```
+**Server**: u `.env` upiši `MAXBET_ENABLED=true` i `MAXBET_PROXY=socks5://host.docker.internal:1080`, pa `docker compose up -d`.
+Na „Mečevima“, u tehničkim detaljima, red „MaxBet“ treba da pokaže broj mečeva i „preko socks5://…“. Kad je uređaj ugašen, tamo piše greška, MaxBet se pokušava na 5 min, a Mozzart radi normalno.
+Za probu bez uređaja tunel može da drži i laptop: `ssh -i $HOME\.ssh\maxbet-tunnel -N -R 172.17.0.1:1080 tunnel@IP` (radi dok je prozor otvoren). Antivirus koji proverava HTTPS (npr. Avast) tada podmeće svoj sertifikat, pa ga aplikacija odbija; na uređaju bez takvog programa toga nema.
+
 ## Kopija baze
 
 `deploy/backup.sh` pravi i proverava kopiju i čuva poslednjih 7 u `/var/backups/oddswatcher`. Svake noći u 4:00 pokreće ga systemd.

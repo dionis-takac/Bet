@@ -18,6 +18,7 @@ public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider
             return;
         }
         var blocked = 0;
+        string? lastError = null;
         // Bez čekanja na početku: Pinnacle preuzimanje kreće odmah i treba mu MaxBet ponuda (inače je PulseScoreService sam preuzme).
 
         while (!stoppingToken.IsCancellationRequested)
@@ -31,7 +32,8 @@ public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider
                     if (counts.Count > 0) await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2000, 6000)), stoppingToken);
                     counts.Add($"{sport.Icon} {(await maxbet.FetchAsync(sport, stoppingToken)).Count}");
                 }
-                if (blocked > 0) state.Add("MaxBet: zahtevi ponovo prolaze.");
+                if (blocked > 0 || lastError is not null) state.Add("MaxBet: zahtevi ponovo prolaze.");
+                lastError = null;
                 blocked = 0;
                 log.LogInformation("MaxBet: {Counts}", string.Join("  ", counts));
             }
@@ -45,8 +47,13 @@ public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider
             }
             catch (Exception ex)
             {
-                state.Add("MaxBet greška: " + ex.Message);
-                log.LogError(ex, "MaxBet greška");
+                // Npr. ugašen uređaj sa tunelom: ista greška se javlja jednom, a pokušava se dalje na 5 min.
+                if (ex.Message != lastError)
+                {
+                    state.Add("MaxBet greška: " + ex.Message);
+                    log.LogWarning("MaxBet greška: {Message}", ex.Message);
+                }
+                lastError = ex.Message;
             }
 
             try { await Task.Delay(wait, stoppingToken); }
