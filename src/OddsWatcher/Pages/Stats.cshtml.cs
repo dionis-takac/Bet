@@ -172,7 +172,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
         return Redirect($"{back}#o{id}");
     }
 
-    /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Upisan ishod aplikacija više ne menja.</summary>
+    /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Kad automatski rezultat stigne (do 7 dana posle meča), on zamenjuje ručni.</summary>
     public async Task<IActionResult> OnPostResultAsync(long id, BetResult ishod, CancellationToken ct)
     {
         if (!ModelState.IsValid) return BadRequest();

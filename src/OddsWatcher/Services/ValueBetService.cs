@@ -13,6 +13,13 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     static readonly TimeSpan SettleAfter = TimeSpan.FromMinutes(110);
     static readonly TimeSpan SettleRetry = TimeSpan.FromMinutes(15);
     static readonly TimeSpan GiveUp = TimeSpan.FromHours(24);
+    /// <summary>
+    /// Ishod bez rezultata meča (upisan ručno ili poništen jer meč nije nađen) zamenjuje automatski čim rezultat stigne, ako meč nije stariji od ovoga.
+    /// LiveScore ima rezultate i nekoliko meseci unazad, ali posle nedelju dana se meč koji nije nađen skoro sigurno ni neće naći.
+    /// </summary>
+    static readonly TimeSpan RecheckFor = TimeSpan.FromDays(7);
+    /// <summary>Takvi ishodi se ne proveravaju na 15 min kao neobračunati, nego ređe.</summary>
+    static readonly TimeSpan RecheckRetry = TimeSpan.FromHours(3);
 
     readonly Dictionary<(Sport, DateOnly), DateTime> _nextSettle = [];
 
@@ -35,13 +42,15 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
             .Concat(signals.Tracked.SelectMany(t => t.Value.Select(x => (Signal: x, Kind: BetKinds.Of(t.Key))))).ToList();
         var ids = found.Select(x => x.Signal.Match.Id).Distinct().ToList();
         if (ids.Count == 0) return;
-        var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection, v.Kind }).ToListAsync(ct))
-            .Select(v => (v.MatchId, v.Market, v.Selection, v.Kind)).ToHashSet();
+        // Najviše jedna opklada po meču u svakoj listi (alarm, rano, evidencija kladionice): prva zabeležena, a od istovremenih ona sa najvećim plusom.
+        var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Kind }).ToListAsync(ct))
+            .Select(v => (v.MatchId, v.Kind)).ToHashSet();
+        found = found.GroupBy(x => (x.Signal.Match.Id, x.Kind)).Select(g => g.MaxBy(x => x.Signal.EvPct)).ToList();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         foreach (var (x, kind) in found)
         {
             var (o, d, m) = (x.Sharp, x.Domestic, x.Match);
-            if (known.Contains((o.MatchId, o.Market, o.Selection, kind))) continue;
+            if (!known.Add((o.MatchId, kind))) continue;
             db.ValueBets.Add(new ValueBet
             {
                 MatchId = m.Id, SportKey = m.SportKey, League = titles.GetValueOrDefault(m.SportKey, m.SportKey),
@@ -80,12 +89,14 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     {
         var now = Now;
         var limit = now - SettleAfter;
-        var due = await db.ValueBets.Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= limit).ToListAsync(ct);
+        var recheck = now - RecheckFor;
+        var due = await db.ValueBets.Where(v => v.CommenceTimeUtc <= limit
+            && (v.Result == BetResult.Pending || v.HomeScore == null && v.CommenceTimeUtc >= recheck)).ToListAsync(ct);
         var count = 0;
         foreach (var g in due.GroupBy(v => (Sport: Sport.Of(v.SportKey), Day: DateOnly.FromDateTime(v.CommenceTimeUtc))))
         {
             if (_nextSettle.TryGetValue(g.Key, out var next) && now < next) continue;
-            _nextSettle[g.Key] = now + SettleRetry;
+            _nextSettle[g.Key] = now + (g.Any(v => v.Result == BetResult.Pending) ? SettleRetry : RecheckRetry);
 
             Dictionary<string, (int Home, int Away)> found;
             try { found = await results.FindAsync(g.Key.Sport, g.Key.Day, g, ct); }
@@ -95,10 +106,13 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
             {
                 if (found.TryGetValue(v.MatchId, out var x))
                 {
+                    var before = v.Result;
                     (v.HomeScore, v.AwayScore) = (x.Home, x.Away);
                     v.Result = Outcome(v, x.Home, x.Away);
+                    if (before != BetResult.Pending && before != v.Result)
+                        state.Add($"Statistika: {v.HomeTeam} – {v.AwayTeam} ({PulseScoreService.BookName(v.DomesticBookmaker)}) je bilo {Label(before)}, po rezultatu {x.Home}:{x.Away} je {Label(v.Result)}.");
                 }
-                else if (now - v.CommenceTimeUtc > GiveUp) v.Result = BetResult.Void;
+                else if (v.Result == BetResult.Pending && now - v.CommenceTimeUtc > GiveUp) v.Result = BetResult.Void;
                 else continue;
                 v.SettledUtc = now;
                 count++;
@@ -107,6 +121,8 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         await db.SaveChangesAsync(ct);
         return count;
     }
+
+    static string Label(BetResult r) => r switch { BetResult.Won => "prošlo", BetResult.Lost => "palo", BetResult.Void => "poništeno", _ => "na čekanju" };
 
     public static BetResult Outcome(ValueBet v, int home, int away)
     {

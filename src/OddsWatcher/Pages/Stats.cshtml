@@ -246,8 +246,8 @@ else
                     <input type="hidden" name="id" value="@b.Id" />
                     <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
                     <input type="hidden" name="Ulog" value="@ulog" />
-                    <button name="ishod" value="Won" class="btn btn-sm @(b.Result == BetResult.Won ? "btn-success" : "btn-outline-success")" title="Upiši da je opklada prošla">Prošlo</button>
-                    <button name="ishod" value="Lost" class="btn btn-sm @(b.Result == BetResult.Lost ? "btn-danger" : "btn-outline-danger")" title="Upiši da je opklada pala">Palo</button>
+                    <button name="ishod" value="Won" class="btn btn-sm @(b.Result == BetResult.Won ? "btn-success" : "btn-outline-success")" title="Upiši da je opklada prošla; kad stigne automatski rezultat (do 7 dana posle meča), on ga zamenjuje">Prošlo</button>
+                    <button name="ishod" value="Lost" class="btn btn-sm @(b.Result == BetResult.Lost ? "btn-danger" : "btn-outline-danger")" title="Upiši da je opklada pala; kad stigne automatski rezultat (do 7 dana posle meča), on ga zamenjuje">Palo</button>
                     @if (b.Result != BetResult.Pending)
                     {
                     <button name="ishod" value="Pending" class="btn btn-sm btn-outline-secondary" title="Obriši ishod i pusti aplikaciju da ga ponovo potraži">Auto</button>
