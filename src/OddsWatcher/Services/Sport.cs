@@ -13,7 +13,7 @@ namespace OddsWatcher.Services;
 public record Sport(string Path, string Name, string Icon, bool ThreeWay, string WinnerLabel, TimeSpan MaxTimeDiff, int MaxPages, bool People = false,
     string Period = "FULL_TIME", string? ResultsPath = null, TimeSpan? MinInterval = null)
 {
-    public static readonly Sport Football = new("soccer", "Fudbal", "⚽", true, "Konačan ishod", TimeSpan.FromMinutes(20), 3);
+    public static readonly Sport Football = new("soccer", "Fudbal", "⚽", true, "Konačan ishod", TimeSpan.FromMinutes(20), 2);
     /// <summary>Samo pobednik sa produžecima: poene i hendikep Mozzart računa bez produžetaka, a Pinnacle sa njima.</summary>
     public static readonly Sport Basketball = new("basketball", "Košarka", "🏀", false, "Pobednik meča sa ev. produžecima", TimeSpan.FromMinutes(20), 1);
     public static readonly Sport Tennis = new("tennis", "Tenis", "🎾", false, "Pobednik meča", TimeSpan.FromHours(3), 1, People: true);

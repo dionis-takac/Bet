@@ -42,7 +42,7 @@ Poruka stiže najviše jednom po meču, za ishod koji je najviše iznad fer kvot
 
 ## Kvote i potrošnja poziva
 
-- 1 poziv = jedna kladionica, jedan sport i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana koliko treba da se pokrije period alarma, a najviše 3 za fudbal (90 mečeva) i 1 za košarku i hokej (30): prednost imaju mečevi koji pre počinju, ostali dolaze na red kasnije. Kvote se proveravaju i alarm šalje posle svake strane, bez čekanja ostalih strana i sportova.
+- 1 poziv = jedna kladionica, jedan sport i 30 mečeva iz svih liga, poređanih po početku. Uzima se onoliko strana koliko treba da se pokrije period alarma, a najviše 2 za fudbal (60 mečeva) i 1 za košarku i hokej (30): prednost imaju mečevi koji pre počinju, ostali dolaze na red kasnije. Kvote se proveravaju i alarm šalje posle svake strane, bez čekanja ostalih strana i sportova.
 - Svaki sport ima svoj raspored i može da se isključi u Podešavanjima.
 - Poziva se na svaki ciklus (podrazumevano 5 min), ali samo dok neki zajednički meč počinje u tom periodu; inače miruje do sledećeg, najviše 3 h. Noću nema poziva.
 - Isti meč se prepoznaje po vremenu (do 20 min razlike, tenis do 3 h) i imenima timova. Par sa jako različitim kvotama se odbacuje.
