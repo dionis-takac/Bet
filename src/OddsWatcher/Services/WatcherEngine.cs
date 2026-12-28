@@ -28,10 +28,11 @@ public class WatcherEngine(
         await using var db = await dbf.CreateDbContextAsync(ct);
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
 
-        if (s.Paused && !manual) return "Pauzirano.";
-        if (!pulse.IsConfigured) return "PulseScore:ApiKey nije podešen – preskačem.";
+        // Rezultati su besplatni (LiveScore, bez PulseScore poziva), pa se obračun radi i kad se kvote ne preuzimaju.
+        if (s.Paused && !manual) return "Pauzirano." + await SettleOnlyAsync(db, ct);
+        if (!pulse.IsConfigured) return "PulseScore:ApiKey nije podešen – preskačem." + await SettleOnlyAsync(db, ct);
         var local = TimeHelper.ToLocal(Now, TimeHelper.Zone(s.TimeZoneId));
-        if (!manual && TimeHelper.InHourRange(local.Hour, s.QuietFromHour, s.QuietToHour)) return "Noćna pauza, 0 poziva.";
+        if (!manual && TimeHelper.InHourRange(local.Hour, s.QuietFromHour, s.QuietToHour)) return "Noćna pauza, 0 poziva." + await SettleOnlyAsync(db, ct);
 
         alerts.SentInCycle = valueBets.FoundInCycle = 0;
         var notes = new List<string> { await pulse.RefreshAsync(db, s, (sport, at) => CheckPageAsync(db, s, sport, at, ct), ct) };
@@ -51,6 +52,12 @@ public class WatcherEngine(
             _lastCleanupUtc = Now;
         }
         return string.Join(" | ", notes.Where(n => !string.IsNullOrWhiteSpace(n)));
+    }
+
+    async Task<string> SettleOnlyAsync(AppDbContext db, CancellationToken ct)
+    {
+        try { return await valueBets.SettleOnlyAsync(db, ct) is var n and > 0 ? $" | statistika: {n} obračunato" : ""; }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u obračunu"); return " | statistika: " + ex.Message; }
     }
 
     /// <summary>Alarm i statistika za mečeve koji su upravo stigli, da ne čekaju ostale strane i sportove.</summary>

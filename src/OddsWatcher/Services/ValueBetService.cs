@@ -85,6 +85,9 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Samo obračun (rezultati su besplatni): i u noćnoj pauzi i kad je praćenje pauzirano.</summary>
+    public Task<int> SettleOnlyAsync(AppDbContext db, CancellationToken ct) => SettleAsync(db, ct);
+
     async Task<int> SettleAsync(AppDbContext db, CancellationToken ct)
     {
         var now = Now;
