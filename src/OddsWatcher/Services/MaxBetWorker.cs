@@ -23,6 +23,15 @@ public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (!maxbet.InHours)
+            {
+                // Van dozvoljenog perioda nema nijednog zahteva; kreće par minuta posle početka, ne u sekund tačno.
+                var start = maxbet.NextStartUtc().AddSeconds(Random.Shared.Next(30, 300));
+                log.LogInformation("MaxBet miruje do {Start:dd.MM HH:mm} UTC", start);
+                try { await Task.Delay(start - clock.GetUtcNow().UtcDateTime, clock, stoppingToken); }
+                catch (OperationCanceledException) { break; }
+                continue;
+            }
             var wait = Interval + TimeSpan.FromSeconds(Random.Shared.Next(-30, 31));
             try
             {

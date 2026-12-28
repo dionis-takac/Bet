@@ -25,6 +25,20 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
 {
     public bool Enabled => config.GetValue<bool>("MaxBet:Enabled");
 
+    /// <summary>MaxBet se zove samo od FromHour do ToHour po beogradskom vremenu (podrazumevano 10–23 h), i to bez obzira na računar sa tunelom.</summary>
+    public int FromHour => config.GetValue("MaxBet:FromHour", 10);
+    public int ToHour => config.GetValue("MaxBet:ToHour", 23);
+    static readonly TimeZoneInfo Belgrade = TimeHelper.Zone("Europe/Belgrade");
+    public bool InHours => TimeHelper.InHourRange(TimeHelper.ToLocal(clock.GetUtcNow().UtcDateTime, Belgrade).Hour, FromHour, ToHour);
+
+    /// <summary>Sledeći početak dozvoljenog perioda (FromHour:00), u UTC.</summary>
+    public DateTime NextStartUtc()
+    {
+        var local = TimeHelper.ToLocal(clock.GetUtcNow().UtcDateTime, Belgrade);
+        var start = local.Date.AddHours(FromHour);
+        return TimeHelper.ToUtc(start > local ? start : start.AddDays(1), Belgrade);
+    }
+
     public const string Referer = "https://www.maxbet.rs/sr/sportsko-kladjenje/vremenska-ponuda";
     static readonly TimeSpan DictionaryEvery = TimeSpan.FromHours(12);
 
@@ -76,12 +90,13 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
     public string Status(TimeZoneInfo tz)
     {
         if (!Enabled) return "MaxBet: isključen (MaxBet:Enabled), API se ne zove";
+        var hours = $" · radi {FromHour:00}–{ToHour:00} h" + (InHours ? "" : ", sada miruje");
         string L(DateTime utc) => TimeHelper.ToLocal(utc, tz).ToString("dd.MM. HH:mm");
         var counts = string.Join(", ", Codes.Keys.Where(_latest.ContainsKey).Select(x => $"{x.Icon} {_latest[x].Matches.Count}"));
         var ok = LastSuccessUtc is { } t ? $"poslednje preuzimanje {L(t)} ({counts})" : "još nije preuzeto";
         var blocked = BlockedUntilUtc > clock.GetUtcNow().UtcDateTime ? $", pauza do {L(BlockedUntilUtc)}" : "";
         var via = config["MaxBet:Proxy"] is { Length: > 0 } p ? $" · preko {p}" : "";
-        return $"MaxBet: {ok}{via}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
+        return $"MaxBet: {ok}{hours}{via}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
     }
 
     /// <summary>Poslednja ponuda sporta, ili prazno ako je starija od maxAge (preuzimanje ne radi ili je blokirano).</summary>
@@ -94,7 +109,7 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
     /// </summary>
     public async Task<List<MaxBetMatch>> FreshOrFetchAsync(Sport sport, TimeSpan maxAge, CancellationToken ct)
     {
-        if (!Enabled) return [];
+        if (!Enabled || !InHours) return [];
         if (_latest.TryGetValue(sport, out var c) && clock.GetUtcNow().UtcDateTime - c.FetchedUtc <= maxAge) return c.Matches;
         if (clock.GetUtcNow().UtcDateTime < BlockedUntilUtc) return [];
         await _fetchLock.WaitAsync(ct);

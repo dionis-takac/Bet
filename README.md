@@ -62,7 +62,7 @@ Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na 
 
 MaxBet kvote se uzimaju sa REST API-ja koji koristi i njihov sajt (`MaxBetService`, `MaxBetWorker`), na 5 min, bez ključa i bez PulseScore poziva.
 Na „Mečevima“ stoje pored Mozzart kvota, a veća je obojena. **Alarm i statistika su samo za Mozzart**; MaxBet po istom pravilu ide samo u karticu „MaxBet evidencija“ u Statistici, bez Telegram poruke.
-Preuzimanje je **isključeno** dok se ne uključi sa `"MaxBet": { "Enabled": true }` u `appsettings.json`, odnosno `MaxBet__Enabled=true` kod Dockera. Dok je isključeno, API se uopšte ne zove.
+Preuzimanje je **isključeno** dok se ne uključi sa `"MaxBet": { "Enabled": true }` u `appsettings.json`, odnosno `MaxBet__Enabled=true` kod Dockera. Dok je isključeno, API se uopšte ne zove. Kad je uključeno, zove se samo od 10 do 23 h po beogradskom vremenu (`MaxBet:FromHour`, `MaxBet:ToHour`).
 API stoji iza Cloudflare-a. Kad on traži proveru (na serverima iz data centra skoro uvek), preuzimanje se ne zaobilazi nego pauzira 15–60 min, a u „Tehničkim detaljima“ piše greška. Mozzart radi i bez MaxBet-a.
 
 ## Napomene
