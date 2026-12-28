@@ -16,7 +16,7 @@
 <h5>Poslati alarmi</h5>
 <table class="table table-sm table-hover bg-white stack">
     <thead class="table-light">
-        <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Uslov</th><th>Pinnacle</th><th>Promena</th><th>Mozzart</th><th>Telegram</th></tr>
+        <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Uslov</th><th>Pinnacle</th><th>Promena</th><th>Domaća</th><th>Telegram</th></tr>
     </thead>
     <tbody>
     @foreach (var r in rows)
@@ -29,7 +29,7 @@
             <td data-label="Uslov">@(r.a.ThresholdPct == 0 ? "iznad fer" : "pad " + r.a.ThresholdPct + "%")</td>
             <td data-label="Pinnacle" class="odds">@r.a.ReferencePrice.ToString("0.00") → @r.a.SharpPrice.ToString("0.00")</td>
             <td data-label="Promena" class="odds @(r.a.ChangePct < 0 ? "down" : "up")">@r.a.ChangePct.ToString("+0.0;-0.0")%</td>
-            <td data-label="Mozzart" class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–")</td>
+            <td data-label="Domaća" class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–") <span class="small text-muted">@PulseScoreService.BookName(r.a.DomesticBookmaker)</span></td>
             <td data-label="Telegram">@(r.a.Delivered ? "✔ stiglo" : "✖ nije poslato")</td>
         </tr>
     }

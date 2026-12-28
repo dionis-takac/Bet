@@ -70,16 +70,17 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         var (o, m, dom) = (x.Sharp, x.Match, x.Domestic);
         var sport = Sport.Of(m.SportKey);
         var market = o.Market == sport.WinnerMarket ? sport.WinnerLabel : MarketLabel(o.Market);
+        var book = PulseScoreService.BookName(dom.Bookmaker);
 
         var drop = ValueSignals.DropPct(o);
         var sb = new StringBuilder();
         if (ValueSignals.BigDrop(o)) sb.AppendLine($"📉 <b>PAD PINNACLE KVOTE {drop.ToString("0.0", Inv)}%</b>");
-        sb.AppendLine($"💰 <b>Mozzart {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote</b>");
+        sb.AppendLine($"💰 <b>{book} {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote</b>");
         sb.AppendLine($"🏆 {E(league)}");
         sb.AppendLine($"{sport.Icon} <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
         sb.AppendLine($"🕒 {TimeHelper.ToLocal(m.CommenceTimeUtc, tz):dd.MM. HH:mm}");
         sb.AppendLine($"🎯 {market}: <b>{SelectionLabel(o.Market, o.Selection)}</b>{(sport.ThreeWay ? "" : $" ({E(o.Selection == "1" ? m.HomeTeam : m.AwayTeam)})")}");
-        sb.AppendLine($"✅ Mozzart: <b>{F(dom.Price)}</b>");
+        sb.AppendLine($"✅ {book}: <b>{F(dom.Price)}</b>");
         // Naviše na dve decimale, da zaokruživanje ne spusti granicu ispod uslova
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");
         // Promena od prve preuzete kvote; bez promene samo trenutna.

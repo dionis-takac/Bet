@@ -14,7 +14,7 @@ public class League
     public bool AvailableInApi { get; set; }
 }
 
-/// <summary>Meč koji imaju i PS3838 i Mozzart.</summary>
+/// <summary>Meč koji ima PS3838 i bar jedna domaća kladionica (Mozzart, MaxBet).</summary>
 public class Match
 {
     [MaxLength(100)] public string Id { get; set; } = "";
@@ -74,8 +74,8 @@ public class AlertSent
     public bool Delivered { get; set; }
 }
 
-/// <summary>Po kom pravilu je opklada zabeležena: kao alarm ili rano (bez alarma).</summary>
-public enum BetKind { Alarm = 0, Early = 1 }
+/// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma) ili MaxBet po pravilu alarma, samo za evidenciju.</summary>
+public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2 }
 
 public enum BetResult { Pending = 0, Won = 1, Lost = 2, Void = 3 }
 
@@ -148,7 +148,7 @@ public class AppSettings
     public bool TrackHockey { get; set; } = true;
 
     // Alarm
-    /// <summary>Koliko % Mozzart kvota mora da bude iznad Pinnacle kvote bez marže.</summary>
+    /// <summary>Koliko % Mozzart kvota (za MaxBet evidenciju isto, ali bez alarma) mora da bude iznad Pinnacle kvote bez marže.</summary>
     public decimal MinDomesticEvPct { get; set; } = 5m;
     /// <summary>Koliko minuta uslov mora da traje pre alarma, 0 = odmah.</summary>
     public int HoldMinutes { get; set; }

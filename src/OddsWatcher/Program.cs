@@ -28,6 +28,27 @@ builder.Services.AddHttpClient(nameof(ResultsService), c =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddSingleton<ResultsService>();
+// Zaglavlja kao kad sajt zove API iz Chrome-a; kolačići (__cf_bm) se čuvaju između zahteva kao u pregledaču.
+// Kad Chrome dobije novu verziju, User-Agent može da se zameni u MaxBet:UserAgent.
+builder.Services.AddHttpClient(nameof(MaxBetService), c =>
+    {
+        c.BaseAddress = new Uri("https://www.maxbet.rs/restapi/");
+        c.Timeout = TimeSpan.FromSeconds(40);
+        c.DefaultRequestHeaders.UserAgent.ParseAdd(builder.Configuration["MaxBet:UserAgent"]
+            ?? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36");
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/plain, */*");
+        c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("sr-RS,sr;q=0.9,en-US;q=0.8,en;q=0.7");
+        c.DefaultRequestHeaders.Referrer = new Uri(MaxBetService.Referer);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+        UseCookies = true,
+        CookieContainer = new System.Net.CookieContainer(),
+    })
+    .SetHandlerLifetime(Timeout.InfiniteTimeSpan); // isti handler, pa i isti kolačići i otvorena veza
+builder.Services.AddSingleton<MaxBetService>();
+builder.Services.AddHostedService<MaxBetWorker>();
 builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();

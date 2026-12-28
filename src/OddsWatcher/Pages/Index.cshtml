@@ -5,7 +5,7 @@
     long Kick(Match m) => new DateTimeOffset(DateTime.SpecifyKind(m.CommenceTimeUtc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
     string Local(DateTime? utc) => utc is null ? "–" : TimeHelper.ToLocal(utc.Value, Model.Tz).ToString("dd.MM. HH:mm:ss");
 
-    // Što je Mozzart više iznad fer kvote, to je zelena jača: ~0% svetla, 12%+ tamna sa belim slovima.
+    // Što je domaća kvota više iznad fer kvote, to je zelena jača: ~0% svetla, 12%+ tamna sa belim slovima.
     string PlusStyle(decimal pct)
     {
         var t = (double)Math.Clamp(pct / 12m, 0m, 1m);
@@ -72,7 +72,7 @@ else
             <div class="small mb-2">Počinje u @x.Row.KickoffLocal.ToString("HH:mm") <b data-kick="@Kick(m)"></b></div>
             <div class="small">@(x.Market == x.Row.Sport.WinnerMarket ? x.Row.Sport.WinnerLabel : AlertService.MarketLabel(x.Market))</div>
             <div class="pick">@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})") · @x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
-            <div>Mozzart je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote.</div>
+            <div>@PulseScoreService.BookName(x.Row.Domestic[x.Market + x.Sel].Bookmaker) je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote.</div>
             <div>Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
         </div></div>
     }
@@ -99,7 +99,7 @@ else
 </div>
 <details class="small text-muted mb-3">
     <summary>Šta znače brojevi i boje?</summary>
-    <div class="mt-2">U svakom polju: gore je Pinnacle kvota, u sredini Mozzart i koliko je iznad ili ispod fer kvote, a dole najmanja Mozzart kvota po kojoj se igra.</div>
+    <div class="mt-2">U svakom polju su tri reda: <b>Pin</b> (Pinnacle), <span class="oc-moz"><b class="oc-l">Moz</b></span> (Mozzart, narandžasto) i <span class="oc-max"><b class="oc-l">Max</b></span> (MaxBet, plavo). Ispod je plus za Mozzart (po njemu ide alarm), a <span class="ev ev-max">MB +6%</span> znači da je MaxBet bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, što se samo beleži u MaxBet evidenciju. Veća domaća kvota ima ceo red u boji svoje kladionice: <span class="oc-row oc-moz oc-best d-inline-flex"><span class="oc-v">Mozzart</span></span> ili <span class="oc-row oc-max oc-best d-inline-flex"><span class="oc-v">MaxBet</span></span>. „od …" je najmanja Mozzart kvota po kojoj se igra. Precrtana kvota nije u poslednjem preuzimanju i ne poredi se.</div>
     <div class="mt-1"><span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču.</div>
     <div class="mt-1"><span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h.</div>
     <div class="mt-1"><span class="tag-drop">📉 −7.2%</span> Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete; takav meč ima oznaku i pored imena.</div>
@@ -132,30 +132,49 @@ else
                 var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
                 var key = market + c.Sel;
                 var mark = Model.MarkOf(r, market, c.Sel);
-                <td data-label="@c.Label" class="odds text-center small price @(!r.Sport.ThreeWay && (c.Sel == "X" || c.Market != WatcherEngine.Market1X2) ? "unused" : "") @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
-                    @if (r.Sharp.TryGetValue(key, out var p))
+                // Ishod koji sport nema (X i golovi u košarci i tenisu) ostaje prazan, a ishod bez ijedne kvote ima samo crticu.
+                var unused = !r.Sport.ThreeWay && (c.Sel == "X" || c.Market != WatcherEngine.Market1X2);
+                var any = r.Sharp.ContainsKey(key) || r.Books.Values.Any(b => b.ContainsKey(key));
+                <td data-label="@c.Label" class="odds text-center small price @(unused ? "unused" : "") @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
+                    @if (unused) { }
+                    else if (!any) { <span class="oc-none text-muted">–</span> }
+                    else
                     {
-                        <span class="hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)">@p.Price.ToString("0.00")</span>
-                        @if (ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">📉 −@ValueSignals.DropPct(p).ToString("0.0")%</span> }
+                        var stale = r.Stale(market, c.Sel);
+                        var min = stale ? null : r.MinPrice(market, c.Sel, Model.S.MinDomesticEvPct);
+                        r.Best.TryGetValue(key, out var bestOdd);
+                        @* Uvek isti raspored: oznaka levo, kvota desno, red po kladionici; veća domaća kvota ima obojen ceo red. *@
+                        <div class="oc">
+                            @if (r.Sharp.TryGetValue(key, out var p))
+                            {
+                                <div class="oc-row oc-pin hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)"><span class="oc-l">Pin</span><span class="oc-v">@p.Price.ToString("0.00")</span></div>
+                            }
+                            else { <div class="oc-row oc-pin"><span class="oc-l">Pin</span><span class="oc-v text-muted">–</span></div> }
+                            @foreach (var book in PulseScoreService.DomesticKeys)
+                            {
+                                var (label, color) = book == PulseScoreService.MaxBetKey ? ("Max", "oc-max") : ("Moz", "oc-moz");
+                                if (r.Books[book].TryGetValue(key, out var d))
+                                {
+                                    // Veća kvota (i ona jednaka njoj); kvota koja nije u poslednjem preuzimanju se ne poredi, pa je precrtana.
+                                    var old = bestOdd is not null && bestOdd.LastSeenUtc - d.LastSeenUtc > TimeSpan.FromMinutes(1);
+                                    var top = bestOdd is not null && !old && d.Price == bestOdd.Price;
+                                    <div class="oc-row hint @color @(top ? "oc-best" : "") @(old ? "oc-old" : "")"
+                                         title="@PulseScoreService.BookName(book)@(top ? " (veća domaća kvota)" : "")@(old ? " (nije u poslednjem preuzimanju)" : "")@(r.EvOf(book, market, c.Sel) is { } bev ? $"&#10;Prema fer kvoti: {bev:+0.0;-0.0;0.0}%" : "")&#10;Prva preuzeta: @d.OpeningPrice.ToString("0.00") (@Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)"><span class="oc-l">@label</span><span class="oc-v">@d.Price.ToString("0.00")</span></div>
+                                }
+                                else { <div class="oc-row @color" title="@PulseScoreService.BookName(book) nema ovu kvotu"><span class="oc-l">@label</span><span class="oc-v text-muted">–</span></div> }
+                            }
+                        </div>
+                        <div class="oc-foot">
+                            @* Plus je za Mozzart, jer samo on ide u alarm; MaxBet dobija plavu oznaku kad bi po istom pravilu bio za evidenciju. *@
+                            @if (r.Ev(market, c.Sel) is { } e) { <span class="ev hint" title="Mozzart prema fer kvoti" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
+                            @if (r.EvOf(PulseScoreService.MaxBetKey, market, c.Sel) is { } mbEv && mbEv >= Model.S.MinDomesticEvPct) { <span class="ev ev-max hint" title="MaxBet je bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote; beleži se u MaxBet evidenciju, bez alarma">MB @mbEv.ToString("+0.0")%</span> }
+                            @if (min is not null) { <span class="min">od @min.Value.ToString("0.00")</span> }
+                            @if (stale) { <span class="min hint" title="Jedna kladionica više ne nudi ovaj ishod, pa kvote ne mogu da se porede.&#10;Vreme poslednje provere vidiš prelaskom preko kvote.">zastarelo</span> }
+                            @if (p is not null && ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">📉 −@ValueSignals.DropPct(p).ToString("0.0")%</span> }
+                        </div>
+                        @if (mark == IndexModel.Mark.Play) { <div class="tag-play">✔ IGRAJ</div> }
+                        @if (mark == IndexModel.Mark.Early) { <div class="tag-early">rano</div> }
                     }
-                    else { <span class="text-muted">–</span> }
-                    <br />
-                    @{ var stale = r.Stale(market, c.Sel); var min = stale ? null : r.MinPrice(market, c.Sel, Model.S.MinDomesticEvPct); }
-                    @if (r.Domestic.TryGetValue(key, out var d))
-                    {
-                        var ev = r.Ev(market, c.Sel);
-                        <span class="hint"
-                              title="Mozzart&#10;Prva preuzeta: @d.OpeningPrice.ToString("0.00") (@Local(d.OpeningUtc))&#10;Poslednja promena: @Local(d.UpdatedUtc)&#10;Poslednja provera: @Local(d.LastSeenUtc)">
-                            <b>@d.Price.ToString("0.00")</b>
-                            @if (ev is { } e) { <span class="ev" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
-                        </span>
-                    }
-                    else { <span class="text-muted">–</span> }
-                    <br />
-                    <span class="min">@(min is null ? "" : $"od {min.Value:0.00}")</span>
-                    @if (stale) { <span class="min hint" title="Jedna kladionica više ne nudi ovaj ishod, pa kvote ne mogu da se porede.&#10;Vreme poslednje provere vidiš prelaskom preko kvote.">zastarelo</span> }
-                    @if (mark == IndexModel.Mark.Play) { <div class="tag-play">✔ IGRAJ</div> }
-                    @if (mark == IndexModel.Mark.Early) { <div class="tag-early">rano</div> }
                 </td>
             }
         </tr>
@@ -172,6 +191,7 @@ else
     <summary class="text-muted">Tehnički detalji</summary>
     <div id="live-log" class="mt-2">
         <div class="small">Sledeća provera: @Local(Model.State.NextCycleUtc) · sledeće preuzimanje kvota: @(Model.Pulse.NextFetchUtc > DateTime.UtcNow ? Local(Model.Pulse.NextFetchUtc) : "u sledećoj proveri")</div>
+        <div class="small">@Model.MaxBet.Status(Model.Tz)</div>
         <div class="small mb-2">@Model.State.LastCycleSummary</div>
         <div class="bg-white border p-2 small-log">
             @foreach (var l in Model.State.Log) { <div>@l</div> }

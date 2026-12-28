@@ -26,8 +26,31 @@
         .tag-play { display: inline-block; background: #087443; color: #fff; font-weight: 700; border-radius: 4px; padding: 1px 8px; margin-top: 2px; }
         .tag-early { font-weight: 600; }
         .tag-drop { display: inline-block; background: #ede9fe; color: #4c1d95; font-weight: 700; border-radius: 4px; padding: 0 5px; font-size: .75rem; white-space: nowrap; }
-        td:not(.cell-play):not(.cell-early) > .min { color: #6c757d; }
+        td:not(.cell-play):not(.cell-early) .min { color: #6c757d; }
         .hint { cursor: help; }
+        /* Polje sa kvotama: red po kladionici (oznaka levo, kvota desno), uvek isti raspored */
+        .oc { display: inline-flex; flex-direction: column; gap: 1px; min-width: 5.75rem; font-variant-numeric: tabular-nums; }
+        .oc-row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding: 0 .35rem; border-radius: 4px; border-left: 3px solid transparent; white-space: nowrap; }
+        .oc-l { font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; }
+        .oc-v { font-weight: 500; }
+        .oc-pin { border-bottom: 1px dashed #dee2e6; border-radius: 0; margin-bottom: 1px; }
+        .oc-pin .oc-v { color: #495057; }
+        /* Svaka kladionica ima svoju boju (oznaka uvek, ceo red kad je njena kvota veća): Mozzart narandžasto, MaxBet plavo */
+        .oc-moz .oc-l { color: #c2410c; font-weight: 700; }
+        .oc-max .oc-l { color: #1d4ed8; font-weight: 700; }
+        .oc-best .oc-v { font-weight: 700; }
+        .oc-best.oc-moz { background: #ffedd5; border-left-color: #ea580c; }
+        .oc-best.oc-moz .oc-l, .oc-best.oc-moz .oc-v { color: #9a3412; }
+        .oc-best.oc-max { background: #dbeafe; border-left-color: #2563eb; }
+        .oc-best.oc-max .oc-l, .oc-best.oc-max .oc-v { color: #1e3a8a; }
+        .oc-old .oc-v { text-decoration: line-through; opacity: .5; }
+        .oc-foot { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 3px; min-height: 1.2rem; }
+        .oc-foot .min { font-size: .75rem; }
+        .ev-max { background: #dbeafe; color: #1e3a8a; font-size: .75rem; }
+        /* Polja se poravnavaju uz vrh i imaju istu širinu i visinu podnožja, pa su redovi Pin/Moz/Max u istoj visini u celom redu */
+        .matches td.price { vertical-align: top; width: 7rem; }
+        .oc-foot { min-height: 2.6rem; }
+        .oc-none { display: inline-block; padding-top: 1.4rem; }
         .small-log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; max-height: 300px; overflow: auto; }
         .play-card { background: #e3f6ec; border: 2px solid #087443; border-radius: .75rem; padding: 1rem; height: 100%; }
         .play-card .pick { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
@@ -66,7 +89,9 @@
             .matches td { border: 0 !important; padding: 0; background: transparent; }
             .matches td.info { flex: 0 0 auto; color: #6c757d; font-size: .85rem; }
             .matches td.title { flex: 0 0 100%; font-weight: 600; margin-bottom: .25rem; }
-            .matches td.price { flex: 1 1 0; min-width: 0; border-radius: .4rem; padding: .25rem 0 !important; background: #f6f7f9; white-space: normal; }
+            /* Do tri polja u redu (1 X 2), golovi ispod; polje se širi do kraja reda */
+            .matches td.price { flex: 1 1 calc(33.333% - .25rem); min-width: 6rem; border-radius: .4rem; padding: .3rem .25rem !important; background: #f6f7f9; white-space: normal; }
+            .matches td.price .oc { width: 100%; max-width: 8rem; }
             .matches td.price.cell-play { background: #c9f0da; }
             .matches td.price.cell-early { background: #fff3c4; }
             .matches td.price::before { content: attr(data-label); display: block; font-weight: 700; }

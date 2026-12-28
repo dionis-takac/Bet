@@ -6,9 +6,13 @@ using OddsWatcher.Services;
 
 namespace OddsWatcher.Pages;
 
-public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state, TelegramNotifier telegram, PulseScoreService pulse) : PageModel
+public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state, TelegramNotifier telegram, PulseScoreService pulse, MaxBetService maxbet) : PageModel
 {
-    public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic)
+    /// <param name="Domestic">Mozzart kvote; po njima se računa plus i oznaka za igru, kao za alarm.</param>
+    /// <param name="Best">Veća od Mozzart i MaxBet kvote po ishodu, samo za označavanje.</param>
+    /// <param name="Books">Kvote svake domaće kladionice posebno, za prikaz jedne pored druge.</param>
+    public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic,
+        Dictionary<string, OddsCurrent> Best, Dictionary<string, Dictionary<string, OddsCurrent>> Books)
     {
         public Sport Sport => Sport.Of(Match.SportKey);
 
@@ -31,9 +35,14 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
             .Select(c => Sharp.TryGetValue(c.Market + c.Sel, out var p) ? ValueSignals.DropPct(p) : 0m)
             .DefaultIfEmpty(0m).Max();
 
-        /// <summary>Koliko je Mozzart iznad fer kvote, u %; null ako kvote nisu iz istog preuzimanja.</summary>
+        /// <summary>Koliko je Mozzart kvota iznad fer kvote, u %; null ako kvote nisu iz istog preuzimanja.</summary>
         public decimal? Ev(string market, string sel) =>
             !Stale(market, sel) && Domestic.TryGetValue(market + sel, out var d) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
+
+        /// <summary>Isto za bilo koju domaću kladionicu (MaxBet se samo prati, bez alarma).</summary>
+        public decimal? EvOf(string book, string market, string sel) =>
+            Books[book].TryGetValue(market + sel, out var d) && Sharp.TryGetValue(market + sel, out var p)
+            && (p.LastSeenUtc - d.LastSeenUtc).Duration() <= TimeSpan.FromMinutes(1) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
     }
 
     public enum Mark { None, Early, Play }
@@ -68,6 +77,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     public AppSettings S { get; private set; } = new();
     public WatcherState State => state;
     public PulseScoreService Pulse => pulse;
+    public MaxBetService MaxBet => maxbet;
     public int PulseCalls { get; private set; }
     public List<Row> Rows { get; } = [];
     public bool TelegramOk => telegram.IsConfigured;
@@ -101,8 +111,18 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
         foreach (var m in matches)
             Rows.Add(new Row(m, leagues.GetValueOrDefault(m.SportKey, m.SportKey), TimeHelper.ToLocal(m.CommenceTimeUtc, Tz),
                 odds[(m.Id, PulseScoreService.SharpKey)].ToDictionary(o => o.Market + o.Selection),
-                odds[(m.Id, PulseScoreService.MozzartKey)].ToDictionary(o => o.Market + o.Selection)));
+                odds[(m.Id, PulseScoreService.MozzartKey)].ToDictionary(o => o.Market + o.Selection),
+                BestDomestic(PulseScoreService.DomesticKeys.SelectMany(k => odds[(m.Id, k)])),
+                PulseScoreService.DomesticKeys.ToDictionary(k => k, k => odds[(m.Id, k)].ToDictionary(o => o.Market + o.Selection))));
     }
+
+    /// <summary>Po ishodu veća od Mozzart i MaxBet kvote; kvota koju kladionica u poslednjem preuzimanju nije ponudila ne ulazi.</summary>
+    static Dictionary<string, OddsCurrent> BestDomestic(IEnumerable<OddsCurrent> odds) =>
+        odds.GroupBy(o => o.Market + o.Selection).ToDictionary(g => g.Key, g =>
+        {
+            var last = g.Max(o => o.LastSeenUtc);
+            return g.Where(o => last - o.LastSeenUtc <= TimeSpan.FromMinutes(1)).MaxBy(o => o.Price)!;
+        });
 
     public IActionResult OnPostRunNow()
     {

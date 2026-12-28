@@ -58,6 +58,12 @@ Konačni rezultati se uzimaju sa LiveScore-a (`ResultsService`), besplatno i bez
 Za fudbal važi rezultat posle 90 minuta, za hokej posle 60 minuta, a za košarku sa produžecima. Meč koji se ne nađe ni posle 24 h se poništava.
 Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na čekanju, a alarmi rade i dalje.
 
+## MaxBet
+
+MaxBet kvote se uzimaju sa REST API-ja koji koristi i njihov sajt (`MaxBetService`, `MaxBetWorker`), na 5 min, bez ključa i bez PulseScore poziva.
+Na „Mečevima“ stoje pored Mozzart kvota, a veća je obojena. **Alarm i statistika su samo za Mozzart**; MaxBet po istom pravilu ide samo u karticu „MaxBet evidencija“ u Statistici, bez Telegram poruke.
+API stoji iza Cloudflare-a. Kad on traži proveru (na serverima iz data centra skoro uvek), preuzimanje se ne zaobilazi nego pauzira 15–60 min, a u „Tehničkim detaljima“ piše greška. Mozzart radi i bez MaxBet-a.
+
 ## Napomene
 
 - Šema baze se pravi preko `EnsureCreated`, a nove kolone se dodaju u `Program.cs`. Baza iz ranije verzije ima i kolone koje se više ne koriste.

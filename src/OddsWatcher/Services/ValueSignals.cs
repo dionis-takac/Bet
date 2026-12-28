@@ -3,11 +3,12 @@ using OddsWatcher.Data;
 
 namespace OddsWatcher.Services;
 
-/// <summary>Mozzart kvota koja je dovoljno dugo iznad Pinnacle fer kvote.</summary>
+/// <summary>Domaća kvota (Mozzart ili MaxBet) koja je dovoljno dugo iznad Pinnacle fer kvote.</summary>
 public record ValueSignal(OddsCurrent Sharp, OddsCurrent Domestic, Match Match, decimal Fair, decimal EvPct, DateTime SinceUtc);
 
 /// <summary>
-/// Traži ishode na kojima je Mozzart kvota bar MinDomesticEvPct iznad Pinnacle fer kvote.
+/// Traži ishode na kojima je Mozzart kvota bar MinDomesticEvPct iznad Pinnacle fer kvote; samo za njih stiže alarm.
+/// MaxBet se po istom pravilu samo beleži (MaxBet), bez alarma, da se vidi koliko često je iznad.
 /// Signal važi tek kad uslov potraje HoldMinutes (0 = odmah) i kad meč uđe u poslednjih AlertWindowHours.
 /// Početak uslova se čuva u memoriji, pa posle restarta čekanje kreće ispočetka.
 /// </summary>
@@ -23,12 +24,14 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     public static decimal DropPct(OddsCurrent o) => o.OpeningPrice > 1m ? (1m - o.Price / o.OpeningPrice) * 100m : 0m;
     public static bool BigDrop(OddsCurrent o) => DropPct(o) >= BigDropPct;
 
-    Dictionary<(string MatchId, string Market, string Selection), DateTime> _since = [];
+    Dictionary<(string MatchId, string Market, string Selection, string Book), DateTime> _since = [];
 
     /// <summary>Signali iz poslednjeg ciklusa.</summary>
     public IReadOnlyList<ValueSignal> Current { get; private set; } = [];
     /// <summary>Ranije pre meča i sa većim pragom; samo za statistiku, bez alarma.</summary>
     public IReadOnlyList<ValueSignal> Early { get; private set; } = [];
+    /// <summary>MaxBet po istom pravilu kao alarm, ali samo za evidenciju (bez Telegram poruke).</summary>
+    public IReadOnlyList<ValueSignal> MaxBet { get; private set; } = [];
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
@@ -43,6 +46,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     {
         Current = [];
         Early = [];
+        MaxBet = [];
         Waiting = 0;
         if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) 
         {
@@ -55,13 +59,14 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var oldest = fetched.Values.Min();
         var rows = await (from o in db.OddsCurrent
                           join m in db.Matches on o.MatchId equals m.Id
-                          where (o.Bookmaker == PulseScoreService.SharpKey || o.Bookmaker == PulseScoreService.MozzartKey)
+                          where (o.Bookmaker == PulseScoreService.SharpKey || PulseScoreService.DomesticKeys.Contains(o.Bookmaker))
                                 && o.LastSeenUtc >= oldest && m.CommenceTimeUtc > now
                           select new { o, m }).ToListAsync(ct);
 
-        var since = new Dictionary<(string, string, string), DateTime>();
+        var since = new Dictionary<(string, string, string, string), DateTime>();
         var held = new List<ValueSignal>();
         var early = new List<ValueSignal>();
+        var maxbet = new List<ValueSignal>();
         foreach (var g in rows.GroupBy(x => (x.o.MatchId, x.o.Market)))
         {
             var m = g.First().m;
@@ -69,24 +74,30 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
             var sharp = g.Where(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == PulseScoreService.SharpKey).Select(x => x.o).ToList();
             foreach (var o in sharp.Where(o => o.Price <= s.MaxOddsToTrack))
             {
-                var dom = g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == PulseScoreService.MozzartKey && x.o.Selection == o.Selection)?.o;
-                if (dom is null || FairPrice(sharp, o.Selection, o.Market) is not decimal fair) continue;
+                if (FairPrice(sharp, o.Selection, o.Market) is not decimal fair) continue;
                 if (fair < o.Price) continue; // zbir ispod 100%: kvote su uhvaćene usred promene
-                var ev = (dom.Price / fair - 1m) * 100m;
-                if (s.EarlyStats && ev >= s.EarlyMinEvPct && m.CommenceTimeUtc > now.AddHours(s.AlertWindowHours) && m.CommenceTimeUtc <= now.AddHours(s.EarlyWindowHours))
-                    early.Add(new ValueSignal(o, dom, m, fair, ev, at));
-                if (ev < s.MinDomesticEvPct) continue;
+                foreach (var book in PulseScoreService.DomesticKeys)
+                {
+                    var dom = g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o;
+                    if (dom is null) continue;
+                    var mozzart = book == PulseScoreService.MozzartKey;
+                    var ev = (dom.Price / fair - 1m) * 100m;
+                    if (mozzart && s.EarlyStats && ev >= s.EarlyMinEvPct && m.CommenceTimeUtc > now.AddHours(s.AlertWindowHours) && m.CommenceTimeUtc <= now.AddHours(s.EarlyWindowHours))
+                        early.Add(new ValueSignal(o, dom, m, fair, ev, at));
+                    if (ev < s.MinDomesticEvPct) continue;
 
-                var key = (o.MatchId, o.Market, o.Selection);
-                var start = since[key] = _since.TryGetValue(key, out var t) ? t : at;
-                if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes))
-                    held.Add(new ValueSignal(o, dom, m, fair, ev, start));
+                    var key = (o.MatchId, o.Market, o.Selection, book);
+                    var start = since[key] = _since.TryGetValue(key, out var t) ? t : at;
+                    if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes))
+                        (mozzart ? held : maxbet).Add(new ValueSignal(o, dom, m, fair, ev, start));
+                }
             }
         }
         if (!partial) _since = since; // ishodi koji više ne ispunjavaju uslov kreću ispočetka
         Current = held;
         Early = early;
-        Waiting = since.Count - held.Count;
+        MaxBet = maxbet;
+        Waiting = since.Keys.Count(k => k.Item4 == PulseScoreService.MozzartKey) - held.Count;
     }
 
     /// <summary>Fair kvota = 1 / (normalizovana implicitna verovatnoća), multiplikativno uklanjanje marže.</summary>

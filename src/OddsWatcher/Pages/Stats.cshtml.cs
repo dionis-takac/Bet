@@ -21,13 +21,13 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
     [BindProperty(SupportsGet = true)] public string? Sport { get; set; }
     /// <summary>"tržište:ishod", npr. "1X2:X".</summary>
     [BindProperty(SupportsGet = true)] public string? Ishod { get; set; }
-    /// <summary>Mozzart kvota.</summary>
+    /// <summary>Mozzart kvota, a u MaxBet evidenciji MaxBet kvota.</summary>
     [BindProperty(SupportsGet = true)] public decimal? KvotaOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? KvotaDo { get; set; }
     /// <summary>Promena Pinnacle kvote od otvaranja, u %: minus je pad.</summary>
     [BindProperty(SupportsGet = true)] public decimal? PromenaOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? PromenaDo { get; set; }
-    /// <summary>Koliko je Mozzart bio iznad fer kvote, u %.</summary>
+    /// <summary>Koliko je kvota bila iznad fer kvote, u %.</summary>
     [BindProperty(SupportsGet = true)] public decimal? FerOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? FerDo { get; set; }
     [BindProperty(SupportsGet = true)] public string? Liga { get; set; }
@@ -82,7 +82,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
 
         AddGroup("Po sportu", settled, b => Services.Sport.Of(b.SportKey).Name);
         AddGroup("Po ishodu", settled, OutcomeLabel);
-        AddGroup("Po kvoti (Mozzart)", settled, b => b.DomesticPrice switch
+        AddGroup(Vrsta == BetKind.MaxBet ? "Po kvoti (MaxBet)" : "Po kvoti (Mozzart)", settled, b => b.DomesticPrice switch
         {
             < 1.7m => (0, "do 1.69"), < 2m => (1, "1.70–1.99"), < 2.5m => (2, "2.00–2.49"), < 3m => (3, "2.50–2.99"),
             < 4m => (4, "3.00–3.99"), < 5m => (5, "4.00–4.99"), _ => (6, "5.00 i više"),

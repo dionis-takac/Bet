@@ -21,20 +21,32 @@ public record PsPage(int Total, bool HasNextPage, List<PsEvent>? Events);
 public class MonthlyLimitException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Kvote sa PulseScore-a: PS3838 (isto što i Pinnacle) i Mozzart.
+/// Kvote sa PulseScore-a: PS3838 (isto što i Pinnacle) i Mozzart; uz njih se upisuje i poslednja MaxBet ponuda (MaxBetService).
 /// Jedan poziv = jedna kladionica i 30 mečeva iz svih liga, poređanih po početku, pa se uzima samo ono što počinje uskoro.
 /// </summary>
 public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientFactory httpFactory, IOptionsMonitor<PulseScoreOptions> options,
-    TimeProvider clock, ILogger<PulseScoreService> log)
+    MaxBetService maxbet, TimeProvider clock, ILogger<PulseScoreService> log)
 {
     public const string SharpKey = "ps3838";
     public const string MozzartKey = "mozzart.ps";
+    public const string MaxBetKey = "maxbet";
+    /// <summary>Domaće kladionice; poredi se ona sa većom kvotom.</summary>
+    public static readonly string[] DomesticKeys = [MozzartKey, MaxBetKey];
+    /// <summary>Naziv za prikaz; starije opklade imaju "mozzart" bez sufiksa.</summary>
+    public static string BookName(string? key) => key switch
+    {
+        MozzartKey or "mozzart" => "Mozzart",
+        MaxBetKey => "MaxBet",
+        _ => key ?? "",
+    };
     /// <summary>Prefiks za ID meča i lige.</summary>
     public const string Prefix = "ps:";
     const string UsageKey = "pulsescore";
     const int PageSize = 30;
     /// <summary>Kvota koja miruje se kod njih potvrđuje na ~15 min; starije od ovoga se ne koristi.</summary>
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
+    /// <summary>MaxBet se preuzima na 5 min; starija ponuda znači da preuzimanje ne radi, pa se ne koristi.</summary>
+    static readonly TimeSpan MaxBetMaxAge = TimeSpan.FromMinutes(12);
     /// <summary>Koliko često se uzimaju i mečevi za rano praćenje; ređe, jer to troši dodatne strane.</summary>
     static readonly TimeSpan WideInterval = TimeSpan.FromMinutes(14);
     static readonly TimeSpan MaxIdle = TimeSpan.FromHours(3);
@@ -98,23 +110,28 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             var until = started + (wide ? early : window);
             var sharp = new Listing(SharpKey, sport.MaxPages);
             var mozzart = new Listing("mozzart", sport.MaxPages);
-            var pairs = new List<(PsEvent A, PsEvent B)>();
-            var stored = new HashSet<(string, string)>();
+            var maxbetMatches = await maxbet.FreshOrFetchAsync(sport, MaxBetMaxAge, ct);
+            var pairs = new List<Found>();
+            var stored = new HashSet<(string, string?, long?)>();
             var changes = 0;
             TeamMatcher.Team2 Key(PsEvent e) => new(e.League, e.Home, e.Away, e.StartTime.ToUniversalTime());
+            static TeamMatcher.Team2 MaxKey(MaxBetMatch m) => new(m.League, m.Home, m.Away, m.KickoffUtc);
 
             // Strana po strana: na Starteru je razmak minut, pa se kvote upisuju i proveravaju čim stignu.
             while (sharp.NeedsMore(until) || mozzart.NeedsMore(until))
             {
                 await Task.WhenAll(new[] { sharp, mozzart }.Where(x => x.NeedsMore(until)).Select(x => FetchPageAsync(x, sport, s, ct)));
-                pairs = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key, sport.MaxTimeDiff, sport.People);
-                changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add((p.A.EventId, p.B.EventId))).ToList(), started, ct);
+                var moz = TeamMatcher.Pair(sharp.Events, Key, mozzart.Events, Key, sport.MaxTimeDiff, sport.People).ToDictionary(p => p.A, p => p.B);
+                var max = TeamMatcher.Pair(sharp.Events, Key, maxbetMatches, MaxKey, sport.MaxTimeDiff, sport.People).ToDictionary(p => p.A, p => p.B);
+                pairs = sharp.Events.Where(e => moz.ContainsKey(e) || max.ContainsKey(e))
+                    .Select(e => new Found(e, moz.GetValueOrDefault(e), max.GetValueOrDefault(e))).ToList();
+                changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add((p.Sharp.EventId, p.Mozzart?.EventId, p.MaxBet?.Id))).ToList(), started, ct);
                 await onPage(sport, started);
             }
 
             // Sledeće preuzimanje: odmah ako neki zajednički meč uskoro počinje, inače tek kad uđe u period.
             var now = Now;
-            var first = pairs.Select(p => p.A.StartTime.ToUniversalTime()).Where(t => t > now).DefaultIfEmpty(DateTime.MaxValue).Min();
+            var first = pairs.Select(p => p.Sharp.StartTime.ToUniversalTime()).Where(t => t > now).DefaultIfEmpty(DateTime.MaxValue).Min();
             var horizon = new[] { first, sharp.CoveredUntil, mozzart.CoveredUntil }.Min();
             DateTime Due(TimeSpan w) => horizon > now + MaxIdle + w ? now + MaxIdle : horizon - w;
             var next = Due(window);
@@ -125,7 +142,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             state.LastFetchUtc = started;
             state.Active = true;
             state.Error = null;
-            return $"{sport.Name}: {sharp.Calls + mozzart.Calls} poziva, {pairs.Count} zajedničkih mečeva, {changes} promena"
+            var withMaxBet = pairs.Count(p => p.MaxBet is not null);
+            return $"{sport.Name}: {sharp.Calls + mozzart.Calls} poziva, {pairs.Count} zajedničkih mečeva{(withMaxBet > 0 ? $" ({withMaxBet} na MaxBet-u)" : "")}, {changes} promena"
                  + (next > now ? $", sledeće {TimeHelper.ToLocal(next, TimeHelper.Zone(s.TimeZoneId)):HH:mm}" : "");
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -221,15 +239,25 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         r.Headers.TryGetValues(name, out var v) && int.TryParse(v.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
 
     // ---------------------------------------------------------------- upis
-    async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<(PsEvent A, PsEvent B)> pairs, DateTime now, CancellationToken ct)
+    /// <summary>Pinnacle meč i isti meč kod domaćih kladionica; bar jedna od njih postoji.</summary>
+    record Found(PsEvent Sharp, PsEvent? Mozzart, MaxBetMatch? MaxBet);
+
+    async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, DateTime now, CancellationToken ct)
     {
-        var usable = pairs.Where(p => p.A.Live != true && p.B.Live != true && p.A.StartTime.ToUniversalTime() > now && p.B.StartTime.ToUniversalTime() > now
-                                      && p.A.StartTime.ToUniversalTime() <= now.AddHours(s.LookaheadHours) && Plausible(sport, p.A, p.B)).ToList();
+        // Domaća kladionica kod koje je meč već počeo ili ima sasvim drugačije kvote (verovatno drugi meč) se izostavlja.
+        var usable = pairs
+            .Where(p => p.Sharp.Live != true && p.Sharp.StartTime.ToUniversalTime() > now && p.Sharp.StartTime.ToUniversalTime() <= now.AddHours(s.LookaheadHours))
+            .Select(p => p with
+            {
+                Mozzart = p.Mozzart is { } b && b.Live != true && b.StartTime.ToUniversalTime() > now && Plausible(Winner(sport, p.Sharp), Winner(sport, b)) ? b : null,
+                MaxBet = p.MaxBet is { } x && x.KickoffUtc > now && Plausible(Winner(sport, p.Sharp), MaxBetService.Winner(x)) ? x : null,
+            })
+            .Where(p => p.Mozzart is not null || p.MaxBet is not null).ToList();
         if (usable.Count == 0) return 0;
 
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var changes = 0;
-        foreach (var (sharp, mozzart) in usable)
+        foreach (var (sharp, mozzart, max) in usable)
         {
             var id = Prefix + sharp.EventId;
             var m = await db.Matches.FindAsync([id], ct);
@@ -238,8 +266,11 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             m.CommenceTimeUtc = sharp.StartTime.ToUniversalTime();
             m.LastSeenUtc = now;
 
-            var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == SharpKey || o.Bookmaker == MozzartKey)).ToListAsync(ct);
-            changes += Store(db, existing, m.Id, SharpKey, sport, sharp, s, now) + Store(db, existing, m.Id, MozzartKey, sport, mozzart, s, now);
+            var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == SharpKey || DomesticKeys.Contains(o.Bookmaker))).ToListAsync(ct);
+            changes += Store(db, existing, m.Id, SharpKey, Prices(sport, sharp, s, now), now);
+            if (mozzart is not null) changes += Store(db, existing, m.Id, MozzartKey, Prices(sport, mozzart, s, now), now);
+            // MaxBet ponuda je iz poslednjeg preuzimanja (najviše MaxBetMaxAge stara) i važi kao viđena sada, zajedno sa Pinnacle kvotom.
+            if (max is not null) changes += Store(db, existing, m.Id, MaxBetKey, MaxBetService.Prices(sport, max, s), now);
         }
         await db.SaveChangesAsync(ct);
         return changes;
@@ -258,11 +289,11 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return key;
     }
 
-    static int Store(AppDbContext db, List<OddsCurrent> existing, string matchId, string book, Sport sport, PsEvent e, AppSettings s, DateTime now)
+    static int Store(AppDbContext db, List<OddsCurrent> existing, string matchId, string book,
+        IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> prices, DateTime now)
     {
-        if (e.UpdatedAt?.ToUniversalTime() < now - MaxAge) return 0;
         var changes = 0;
-        foreach (var (market, sel, point, price) in Prices(sport, e, s))
+        foreach (var (market, sel, point, price) in prices)
         {
             var cur = existing.FirstOrDefault(o => o.Bookmaker == book && o.Market == market && o.Selection == sel);
             if (cur is null)
@@ -278,9 +309,10 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return changes;
     }
 
-    /// <summary>Samo tržišta na kojima su svi ishodi otvoreni.</summary>
-    static IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> Prices(Sport sport, PsEvent e, AppSettings s)
+    /// <summary>Samo tržišta na kojima su svi ishodi otvoreni; kvote koje kladionica dugo nije potvrdila se ne uzimaju.</summary>
+    static IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> Prices(Sport sport, PsEvent e, AppSettings s, DateTime now)
     {
+        if (e.UpdatedAt?.ToUniversalTime() < now - MaxAge) yield break;
         if (!sport.ThreeWay)
         {
             if (Winner(sport, e) is not { } w) yield break;
@@ -318,9 +350,9 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return null;
     }
 
-    static bool Plausible(Sport sport, PsEvent a, PsEvent b)
+    static bool Plausible(decimal[]? x, decimal[]? y)
     {
-        if (Winner(sport, a) is not { } x || Winner(sport, b) is not { } y) return true;
+        if (x is null || y is null || x.Length != y.Length) return true;
         var (sx, sy) = (x.Sum(o => 1m / o), y.Sum(o => 1m / o));
         return x.Zip(y).All(z => Math.Abs(1m / z.First / sx - 1m / z.Second / sy) <= MaxProbabilityGap);
     }

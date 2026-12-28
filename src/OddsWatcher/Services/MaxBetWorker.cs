@@ -1,0 +1,51 @@
+namespace OddsWatcher.Services;
+
+/// <summary>
+/// Preuzima MaxBet ponudu na svakih 5 minuta. Da saobraćaj liči na otvoren sajt, a ne na skriptu, termin se pomera
+/// nasumično za do pola minuta, a sportovi se preuzimaju jedan za drugim sa par sekundi razmaka.
+/// Kad Cloudflare blokira ili traži proveru, pauza raste (15, 30, 60 min) dok zahtevi ponovo ne prođu.
+/// </summary>
+public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider clock, ILogger<MaxBetWorker> log) : BackgroundService
+{
+    static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(60)];
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var blocked = 0;
+        // Bez čekanja na početku: Pinnacle preuzimanje kreće odmah i treba mu MaxBet ponuda (inače je PulseScoreService sam preuzme).
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var wait = Interval + TimeSpan.FromSeconds(Random.Shared.Next(-30, 31));
+            try
+            {
+                var counts = new List<string>();
+                foreach (var sport in Sport.All)
+                {
+                    if (counts.Count > 0) await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2000, 6000)), stoppingToken);
+                    counts.Add($"{sport.Icon} {(await maxbet.FetchAsync(sport, stoppingToken)).Count}");
+                }
+                if (blocked > 0) state.Add("MaxBet: zahtevi ponovo prolaze.");
+                blocked = 0;
+                log.LogInformation("MaxBet: {Counts}", string.Join("  ", counts));
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (MaxBetService.BlockedException ex)
+            {
+                wait = Backoff[Math.Min(blocked++, Backoff.Length - 1)];
+                maxbet.BlockedUntilUtc = clock.GetUtcNow().UtcDateTime + wait;
+                state.Add($"{ex.Message}; sledeći pokušaj za {wait.TotalMinutes:0} min.");
+                log.LogWarning("{Message}; pauza {Minutes} min", ex.Message, wait.TotalMinutes);
+            }
+            catch (Exception ex)
+            {
+                state.Add("MaxBet greška: " + ex.Message);
+                log.LogError(ex, "MaxBet greška");
+            }
+
+            try { await Task.Delay(wait, stoppingToken); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+}
