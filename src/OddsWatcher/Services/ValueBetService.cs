@@ -4,7 +4,7 @@ using OddsWatcher.Data;
 namespace OddsWatcher.Services;
 
 /// <summary>
-/// Beleži zamišljene opklade za iste signale kao alarm, za rano praćenje i za MaxBet evidenciju (ValueSignals), prati završnu kvotu do početka meča
+/// Beleži zamišljene opklade za iste signale kao alarm, za rano praćenje i za evidenciju MaxBet-a i Starbet-a (ValueSignals), prati završnu kvotu do početka meča
 /// i posle meča upisuje ishod, da bi se videlo da li se takva igra isplati.
 /// </summary>
 public class ValueBetService(ResultsService results, ValueSignals signals, WatcherState state, TimeProvider clock)
@@ -32,7 +32,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     public async Task RecordAsync(AppDbContext db, CancellationToken ct)
     {
         var found = signals.Current.Select(x => (Signal: x, Kind: BetKind.Alarm)).Concat(signals.Early.Select(x => (Signal: x, Kind: BetKind.Early)))
-            .Concat(signals.MaxBet.Select(x => (Signal: x, Kind: BetKind.MaxBet))).ToList();
+            .Concat(signals.Tracked.SelectMany(t => t.Value.Select(x => (Signal: x, Kind: BetKinds.Of(t.Key))))).ToList();
         var ids = found.Select(x => x.Signal.Match.Id).Distinct().ToList();
         if (ids.Count == 0) return;
         var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Market, v.Selection, v.Kind }).ToListAsync(ct))

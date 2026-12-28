@@ -28,31 +28,40 @@ builder.Services.AddHttpClient(nameof(ResultsService), c =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddSingleton<ResultsService>();
-// Zaglavlja kao kad sajt zove API iz Chrome-a; kolačići (__cf_bm) se čuvaju između zahteva kao u pregledaču.
-// Kad Chrome dobije novu verziju, User-Agent može da se zameni u MaxBet:UserAgent.
-builder.Services.AddHttpClient(nameof(MaxBetService), c =>
-    {
-        c.BaseAddress = new Uri("https://www.maxbet.rs/restapi/");
-        c.Timeout = TimeSpan.FromSeconds(40);
-        c.DefaultRequestHeaders.UserAgent.ParseAdd(builder.Configuration["MaxBet:UserAgent"]
-            ?? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36");
-        c.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/plain, */*");
-        c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("sr-RS,sr;q=0.9,en-US;q=0.8,en;q=0.7");
-        c.DefaultRequestHeaders.Referrer = new Uri(MaxBetService.Referer);
-    })
-    // MaxBet:Proxy (npr. socks5://host.docker.internal:1080) šalje MaxBet zahteve kroz SSH tunel do uređaja kod kuće,
-    // jer Cloudflare odbija adrese iz data centra; uputstvo je u deploy/README.md.
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-    {
-        AutomaticDecompression = System.Net.DecompressionMethods.All,
-        UseCookies = true,
-        CookieContainer = new System.Net.CookieContainer(),
-        Proxy = builder.Configuration["MaxBet:Proxy"] is { Length: > 0 } proxy ? new System.Net.WebProxy(proxy) : null,
-        UseProxy = !string.IsNullOrEmpty(builder.Configuration["MaxBet:Proxy"]),
-    })
-    .SetHandlerLifetime(Timeout.InfiniteTimeSpan); // isti handler, pa i isti kolačići i otvorena veza
+// Dodatne kladionice (MaxBet, Starbet): zaglavlja kao kad sajt zove svoj API iz Chrome-a, a kolačići (__cf_bm, sesija) se čuvaju
+// između zahteva kao u pregledaču. Odeljak podešavanja nosi ime kladionice: Proxy (npr. socks5://host.docker.internal:1080) šalje
+// samo njene zahteve kroz SSH tunel do kućnog računara, jer Cloudflare odbija adrese iz data centra (deploy/README.md);
+// UserAgent se menja kad Chrome dobije novu verziju.
+void AddFeedClient(string name, string section, string baseUrl, string accept, string referer) =>
+    builder.Services.AddHttpClient(name, c =>
+        {
+            c.BaseAddress = new Uri(baseUrl);
+            c.Timeout = TimeSpan.FromSeconds(40);
+            c.DefaultRequestHeaders.UserAgent.ParseAdd(builder.Configuration[$"{section}:UserAgent"]
+                ?? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36");
+            c.DefaultRequestHeaders.Accept.ParseAdd(accept);
+            c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("sr-RS,sr;q=0.9,en-US;q=0.8,en;q=0.7");
+            c.DefaultRequestHeaders.Referrer = new Uri(referer);
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            UseCookies = true,
+            CookieContainer = new System.Net.CookieContainer(),
+            Proxy = builder.Configuration[$"{section}:Proxy"] is { Length: > 0 } proxy ? new System.Net.WebProxy(proxy) : null,
+            UseProxy = !string.IsNullOrEmpty(builder.Configuration[$"{section}:Proxy"]),
+        })
+        .SetHandlerLifetime(Timeout.InfiniteTimeSpan); // isti handler, pa i isti kolačići i otvorena veza
+AddFeedClient(nameof(MaxBetService), "MaxBet", "https://www.maxbet.rs/restapi/", "application/json, text/plain, */*", MaxBetService.Referer);
+// Starbet stranu zove jQuery-jem, pa i ovo zaglavlje Accept.
+AddFeedClient(nameof(StarbetService), "Starbet", "https://starbet.rs/", "application/json, text/javascript, */*; q=0.01", StarbetService.Page);
 builder.Services.AddSingleton<MaxBetService>();
-builder.Services.AddHostedService<MaxBetWorker>();
+builder.Services.AddSingleton<StarbetService>();
+builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<MaxBetService>());
+builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<StarbetService>());
+// AddHostedService bi drugi worker istog tipa preskočio, pa su oba IHostedService.
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<MaxBetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<StarbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
 builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();

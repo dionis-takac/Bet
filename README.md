@@ -58,12 +58,13 @@ Konačni rezultati se uzimaju sa LiveScore-a (`ResultsService`), besplatno i bez
 Za fudbal važi rezultat posle 90 minuta, za hokej posle 60 minuta, a za košarku sa produžecima. Meč koji se ne nađe ni posle 24 h se poništava.
 Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na čekanju, a alarmi rade i dalje.
 
-## MaxBet
+## MaxBet i Starbet
 
-MaxBet kvote se uzimaju sa REST API-ja koji koristi i njihov sajt (`MaxBetService`, `MaxBetWorker`), na 5 min, bez ključa i bez PulseScore poziva.
-Na „Mečevima“ stoje pored Mozzart kvota, a veća je obojena. **Alarm i statistika su samo za Mozzart**; MaxBet po istom pravilu ide samo u karticu „MaxBet evidencija“ u Statistici, bez Telegram poruke.
-Preuzimanje je **isključeno** dok se ne uključi sa `"MaxBet": { "Enabled": true }` u `appsettings.json`, odnosno `MaxBet__Enabled=true` kod Dockera. Dok je isključeno, API se uopšte ne zove. Kad je uključeno, zove se samo od 10 do 23 h po beogradskom vremenu (`MaxBet:FromHour`, `MaxBet:ToHour`).
-API stoji iza Cloudflare-a. Kad on traži proveru (na serverima iz data centra skoro uvek), preuzimanje se ne zaobilazi nego pauzira 15–60 min, a u „Tehničkim detaljima“ piše greška. Mozzart radi i bez MaxBet-a.
+Kvote ove dve kladionice se uzimaju sa API-ja koje koriste i njihovi sajtovi, na 5 min, bez ključa i bez PulseScore poziva. Zajednički deo je `OddsFeed` i `OddsFeedWorker`, a čitanje sajta je u `MaxBetService` i `StarbetService`. Svaka kladionica ima svoj worker, pa greška ili blokada jedne ne utiče na drugu ni na Mozzart.
+Na „Mečevima“ stoje pored Mozzart kvota, a najveća je obojena. **Alarm i statistika su samo za Mozzart**; MaxBet i Starbet po istom pravilu idu samo u svoje kartice „… evidencija“ u Statistici, bez Telegram poruke.
+Porede se isti ishodi kao kod Mozzarta: 1/X/2 (hokej 60 min), pobednik košarke sa produžecima i tenisa, i 0-2 / 3+ gola. Starbet pobednika košarke nema u zbirnoj ponudi, pa ga uzima posebnim pozivom, samo za mečeve uparene sa Pinnacle-om.
+Preuzimanje je **isključeno** dok se ne uključi sa `"MaxBet": { "Enabled": true }` (odnosno `"Starbet"`) u `appsettings.json`, ili `MAXBET_ENABLED=true` i `STARBET_ENABLED=true` u `.env` kod Dockera. Dok je isključeno, API se uopšte ne zove. Kad je uključeno, zove se samo od 10 do 23 h po beogradskom vremenu (`FromHour`, `ToHour`).
+Oba sajta stoje iza Cloudflare-a, koji zahteve sa servera odbija, pa idu kroz tunel do kućnog računara (`deploy/README.md`, „MaxBet preko kućne veze“; isti tunel služi obema). Kad Cloudflare ipak traži proveru, preuzimanje se ne zaobilazi nego pauzira 15–60 min, a u „Tehničkim detaljima“ piše greška.
 
 ## Napomene
 

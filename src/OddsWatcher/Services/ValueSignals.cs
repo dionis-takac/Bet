@@ -3,12 +3,12 @@ using OddsWatcher.Data;
 
 namespace OddsWatcher.Services;
 
-/// <summary>Domaća kvota (Mozzart ili MaxBet) koja je dovoljno dugo iznad Pinnacle fer kvote.</summary>
+/// <summary>Domaća kvota (Mozzart, MaxBet ili Starbet) koja je dovoljno dugo iznad Pinnacle fer kvote.</summary>
 public record ValueSignal(OddsCurrent Sharp, OddsCurrent Domestic, Match Match, decimal Fair, decimal EvPct, DateTime SinceUtc);
 
 /// <summary>
 /// Traži ishode na kojima je Mozzart kvota bar MinDomesticEvPct iznad Pinnacle fer kvote; samo za njih stiže alarm.
-/// MaxBet se po istom pravilu samo beleži (MaxBet), bez alarma, da se vidi koliko često je iznad.
+/// MaxBet i Starbet se po istom pravilu samo beleže (Tracked), bez alarma, da se vidi koliko često su iznad.
 /// Signal važi tek kad uslov potraje HoldMinutes (0 = odmah) i kad meč uđe u poslednjih AlertWindowHours.
 /// Početak uslova se čuva u memoriji, pa posle restarta čekanje kreće ispočetka.
 /// </summary>
@@ -30,8 +30,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     public IReadOnlyList<ValueSignal> Current { get; private set; } = [];
     /// <summary>Ranije pre meča i sa većim pragom; samo za statistiku, bez alarma.</summary>
     public IReadOnlyList<ValueSignal> Early { get; private set; } = [];
-    /// <summary>MaxBet po istom pravilu kao alarm, ali samo za evidenciju (bez Telegram poruke).</summary>
-    public IReadOnlyList<ValueSignal> MaxBet { get; private set; } = [];
+    /// <summary>Kladionice koje se samo prate (PulseScoreService.TrackedKeys), po istom pravilu kao alarm, ali samo za evidenciju (bez Telegram poruke).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<ValueSignal>> Tracked { get; private set; } = new Dictionary<string, IReadOnlyList<ValueSignal>>();
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
@@ -46,7 +46,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     {
         Current = [];
         Early = [];
-        MaxBet = [];
+        Tracked = new Dictionary<string, IReadOnlyList<ValueSignal>>();
         Waiting = 0;
         if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) 
         {
@@ -66,7 +66,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var since = new Dictionary<(string, string, string, string), DateTime>();
         var held = new List<ValueSignal>();
         var early = new List<ValueSignal>();
-        var maxbet = new List<ValueSignal>();
+        var tracked = new List<ValueSignal>();
         foreach (var g in rows.GroupBy(x => (x.o.MatchId, x.o.Market)))
         {
             var m = g.First().m;
@@ -89,14 +89,14 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                     var key = (o.MatchId, o.Market, o.Selection, book);
                     var start = since[key] = _since.TryGetValue(key, out var t) ? t : at;
                     if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes))
-                        (mozzart ? held : maxbet).Add(new ValueSignal(o, dom, m, fair, ev, start));
+                        (mozzart ? held : tracked).Add(new ValueSignal(o, dom, m, fair, ev, start));
                 }
             }
         }
         if (!partial) _since = since; // ishodi koji više ne ispunjavaju uslov kreću ispočetka
         Current = held;
         Early = early;
-        MaxBet = maxbet;
+        Tracked = tracked.GroupBy(x => x.Domestic.Bookmaker).ToDictionary(g => g.Key, g => (IReadOnlyList<ValueSignal>)g.ToList());
         Waiting = since.Keys.Count(k => k.Item4 == PulseScoreService.MozzartKey) - held.Count;
     }
 

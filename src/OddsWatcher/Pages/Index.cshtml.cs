@@ -6,10 +6,10 @@ using OddsWatcher.Services;
 
 namespace OddsWatcher.Pages;
 
-public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state, TelegramNotifier telegram, PulseScoreService pulse, MaxBetService maxbet) : PageModel
+public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state, TelegramNotifier telegram, PulseScoreService pulse, IEnumerable<OddsFeed> feeds) : PageModel
 {
     /// <param name="Domestic">Mozzart kvote; po njima se računa plus i oznaka za igru, kao za alarm.</param>
-    /// <param name="Best">Veća od Mozzart i MaxBet kvote po ishodu, samo za označavanje.</param>
+    /// <param name="Best">Najveća domaća kvota (Mozzart, MaxBet, Starbet) po ishodu, samo za označavanje.</param>
     /// <param name="Books">Kvote svake domaće kladionice posebno, za prikaz jedne pored druge.</param>
     public record Row(Match Match, string League, DateTime KickoffLocal, Dictionary<string, OddsCurrent> Sharp, Dictionary<string, OddsCurrent> Domestic,
         Dictionary<string, OddsCurrent> Best, Dictionary<string, Dictionary<string, OddsCurrent>> Books)
@@ -39,7 +39,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
         public decimal? Ev(string market, string sel) =>
             !Stale(market, sel) && Domestic.TryGetValue(market + sel, out var d) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
 
-        /// <summary>Isto za bilo koju domaću kladionicu (MaxBet se samo prati, bez alarma).</summary>
+        /// <summary>Isto za bilo koju domaću kladionicu (MaxBet i Starbet se samo prate, bez alarma).</summary>
         public decimal? EvOf(string book, string market, string sel) =>
             Books[book].TryGetValue(market + sel, out var d) && Sharp.TryGetValue(market + sel, out var p)
             && (p.LastSeenUtc - d.LastSeenUtc).Duration() <= TimeSpan.FromMinutes(1) && Fair(market, sel) is { } fair ? (d.Price / fair - 1m) * 100m : null;
@@ -77,7 +77,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     public AppSettings S { get; private set; } = new();
     public WatcherState State => state;
     public PulseScoreService Pulse => pulse;
-    public MaxBetService MaxBet => maxbet;
+    public IEnumerable<OddsFeed> Feeds => feeds;
     public int PulseCalls { get; private set; }
     public List<Row> Rows { get; } = [];
     public bool TelegramOk => telegram.IsConfigured;
@@ -116,7 +116,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
                 PulseScoreService.DomesticKeys.ToDictionary(k => k, k => odds[(m.Id, k)].ToDictionary(o => o.Market + o.Selection))));
     }
 
-    /// <summary>Po ishodu veća od Mozzart i MaxBet kvote; kvota koju kladionica u poslednjem preuzimanju nije ponudila ne ulazi.</summary>
+    /// <summary>Po ishodu najveća domaća kvota; kvota koju kladionica u poslednjem preuzimanju nije ponudila ne ulazi.</summary>
     static Dictionary<string, OddsCurrent> BestDomestic(IEnumerable<OddsCurrent> odds) =>
         odds.GroupBy(o => o.Market + o.Selection).ToDictionary(g => g.Key, g =>
         {

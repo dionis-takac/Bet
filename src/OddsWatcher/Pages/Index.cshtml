@@ -99,7 +99,7 @@ else
 </div>
 <details class="small text-muted mb-3">
     <summary>Šta znače brojevi i boje?</summary>
-    <div class="mt-2">U svakom polju su tri reda: <b>Pin</b> (Pinnacle), <span class="oc-moz"><b class="oc-l">Moz</b></span> (Mozzart, narandžasto) i <span class="oc-max"><b class="oc-l">Max</b></span> (MaxBet, plavo). Ispod je plus za Mozzart (po njemu ide alarm), a <span class="ev ev-max">MB +6%</span> znači da je MaxBet bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, što se samo beleži u MaxBet evidenciju. Veća domaća kvota ima ceo red u boji svoje kladionice: <span class="oc-row oc-moz oc-best d-inline-flex"><span class="oc-v">Mozzart</span></span> ili <span class="oc-row oc-max oc-best d-inline-flex"><span class="oc-v">MaxBet</span></span>. „od …" je najmanja Mozzart kvota po kojoj se igra. Precrtana kvota nije u poslednjem preuzimanju i ne poredi se.</div>
+    <div class="mt-2">U svakom polju je red po kladionici: <b>Pin</b> (Pinnacle), <span class="oc-moz"><b class="oc-l">Moz</b></span> (Mozzart, narandžasto), <span class="oc-max"><b class="oc-l">Max</b></span> (MaxBet, plavo) i <span class="oc-star"><b class="oc-l">Star</b></span> (Starbet, ružičasto). Najveća domaća kvota ima ceo red u boji svoje kladionice. Ispod je plus za Mozzart (po njemu ide alarm) i „od …“, najmanja Mozzart kvota po kojoj se igra. <span class="ev ev-oc-max">MB +6%</span> ili <span class="ev ev-oc-star">SB +6%</span> znači da je MaxBet ili Starbet bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, što se samo beleži u njegovu evidenciju. Precrtana kvota nije u poslednjem preuzimanju i ne poredi se.</div>
     <div class="mt-1"><span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču.</div>
     <div class="mt-1"><span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h.</div>
     <div class="mt-1"><span class="tag-drop">📉 −7.2%</span> Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete; takav meč ima oznaku i pored imena.</div>
@@ -152,7 +152,7 @@ else
                             else { <div class="oc-row oc-pin"><span class="oc-l">Pin</span><span class="oc-v text-muted">–</span></div> }
                             @foreach (var book in PulseScoreService.DomesticKeys)
                             {
-                                var (label, color) = book == PulseScoreService.MaxBetKey ? ("Max", "oc-max") : ("Moz", "oc-moz");
+                                var (label, _, color) = PulseScoreService.BookLabel(book);
                                 if (r.Books[book].TryGetValue(key, out var d))
                                 {
                                     // Veća kvota (i ona jednaka njoj); kvota koja nije u poslednjem preuzimanju se ne poredi, pa je precrtana.
@@ -165,9 +165,16 @@ else
                             }
                         </div>
                         <div class="oc-foot">
-                            @* Plus je za Mozzart, jer samo on ide u alarm; MaxBet dobija plavu oznaku kad bi po istom pravilu bio za evidenciju. *@
+                            @* Plus je za Mozzart, jer samo on ide u alarm; MaxBet i Starbet dobijaju oznaku u svojoj boji kad bi po istom pravilu išli u evidenciju. *@
                             @if (r.Ev(market, c.Sel) is { } e) { <span class="ev hint" title="Mozzart prema fer kvoti" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
-                            @if (r.EvOf(PulseScoreService.MaxBetKey, market, c.Sel) is { } mbEv && mbEv >= Model.S.MinDomesticEvPct) { <span class="ev ev-max hint" title="MaxBet je bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote; beleži se u MaxBet evidenciju, bez alarma">MB @mbEv.ToString("+0.0")%</span> }
+                            @foreach (var tb in PulseScoreService.TrackedKeys)
+                            {
+                                if (r.EvOf(tb, market, c.Sel) is { } tev && tev >= Model.S.MinDomesticEvPct)
+                                {
+                                    var (_, sh, css) = PulseScoreService.BookLabel(tb);
+                                    <span class="ev ev-@css hint" title="@PulseScoreService.BookName(tb) je bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote; beleži se u njegovu evidenciju, bez alarma">@sh @tev.ToString("+0.0")%</span>
+                                }
+                            }
                             @if (min is not null) { <span class="min">od @min.Value.ToString("0.00")</span> }
                             @if (stale) { <span class="min hint" title="Jedna kladionica više ne nudi ovaj ishod, pa kvote ne mogu da se porede.&#10;Vreme poslednje provere vidiš prelaskom preko kvote.">zastarelo</span> }
                             @if (p is not null && ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">📉 −@ValueSignals.DropPct(p).ToString("0.0")%</span> }
@@ -191,7 +198,7 @@ else
     <summary class="text-muted">Tehnički detalji</summary>
     <div id="live-log" class="mt-2">
         <div class="small">Sledeća provera: @Local(Model.State.NextCycleUtc) · sledeće preuzimanje kvota: @(Model.Pulse.NextFetchUtc > DateTime.UtcNow ? Local(Model.Pulse.NextFetchUtc) : "u sledećoj proveri")</div>
-        <div class="small">@Model.MaxBet.Status(Model.Tz)</div>
+        @foreach (var feed in Model.Feeds) { <div class="small">@feed.Status(Model.Tz)</div> }
         <div class="small mb-2">@Model.State.LastCycleSummary</div>
         <div class="bg-white border p-2 small-log">
             @foreach (var l in Model.State.Log) { <div>@l</div> }

@@ -14,7 +14,7 @@ public class League
     public bool AvailableInApi { get; set; }
 }
 
-/// <summary>Meč koji ima PS3838 i bar jedna domaća kladionica (Mozzart, MaxBet).</summary>
+/// <summary>Meč koji ima PS3838 i bar jedna domaća kladionica (Mozzart, MaxBet, Starbet).</summary>
 public class Match
 {
     [MaxLength(100)] public string Id { get; set; } = "";
@@ -74,8 +74,27 @@ public class AlertSent
     public bool Delivered { get; set; }
 }
 
-/// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma) ili MaxBet po pravilu alarma, samo za evidenciju.</summary>
-public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2 }
+/// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma), ili MaxBet/Starbet po pravilu alarma, samo za evidenciju.</summary>
+public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3 }
+
+public static class BetKinds
+{
+    /// <summary>Evidencija kladionice koja se samo prati.</summary>
+    public static BetKind Of(string book) => book switch
+    {
+        Services.PulseScoreService.MaxBetKey => BetKind.MaxBet,
+        Services.PulseScoreService.StarbetKey => BetKind.Starbet,
+        _ => throw new ArgumentOutOfRangeException(nameof(book), book, "nije kladionica koja se samo prati"),
+    };
+
+    /// <summary>Kladionica za evidenciju, ili null za Mozzart (alarm i rano).</summary>
+    public static string? Book(BetKind kind) => kind switch
+    {
+        BetKind.MaxBet => Services.PulseScoreService.MaxBetKey,
+        BetKind.Starbet => Services.PulseScoreService.StarbetKey,
+        _ => null,
+    };
+}
 
 public enum BetResult { Pending = 0, Won = 1, Lost = 2, Void = 3 }
 
@@ -148,7 +167,7 @@ public class AppSettings
     public bool TrackHockey { get; set; } = true;
 
     // Alarm
-    /// <summary>Koliko % Mozzart kvota (za MaxBet evidenciju isto, ali bez alarma) mora da bude iznad Pinnacle kvote bez marže.</summary>
+    /// <summary>Koliko % Mozzart kvota (za evidenciju MaxBet-a i Starbet-a isto, ali bez alarma) mora da bude iznad Pinnacle kvote bez marže.</summary>
     public decimal MinDomesticEvPct { get; set; } = 5m;
     /// <summary>Koliko minuta uslov mora da traje pre alarma, 0 = odmah.</summary>
     public int HoldMinutes { get; set; }

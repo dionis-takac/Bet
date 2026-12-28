@@ -21,7 +21,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
     [BindProperty(SupportsGet = true)] public string? Sport { get; set; }
     /// <summary>"tržište:ishod", npr. "1X2:X".</summary>
     [BindProperty(SupportsGet = true)] public string? Ishod { get; set; }
-    /// <summary>Mozzart kvota, a u MaxBet evidenciji MaxBet kvota.</summary>
+    /// <summary>Mozzart kvota, a u evidenciji MaxBet-a ili Starbet-a njihova kvota.</summary>
     [BindProperty(SupportsGet = true)] public decimal? KvotaOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? KvotaDo { get; set; }
     /// <summary>Promena Pinnacle kvote od otvaranja, u %: minus je pad.</summary>
@@ -82,7 +82,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
 
         AddGroup("Po sportu", settled, b => Services.Sport.Of(b.SportKey).Name);
         AddGroup("Po ishodu", settled, OutcomeLabel);
-        AddGroup(Vrsta == BetKind.MaxBet ? "Po kvoti (MaxBet)" : "Po kvoti (Mozzart)", settled, b => b.DomesticPrice switch
+        AddGroup($"Po kvoti ({(BetKinds.Book(Vrsta) is { } tb ? PulseScoreService.BookName(tb) : "Mozzart")})", settled, b => b.DomesticPrice switch
         {
             < 1.7m => (0, "do 1.69"), < 2m => (1, "1.70–1.99"), < 2.5m => (2, "2.00–2.49"), < 3m => (3, "2.50–2.99"),
             < 4m => (4, "3.00–3.99"), < 5m => (5, "4.00–4.99"), _ => (6, "5.00 i više"),

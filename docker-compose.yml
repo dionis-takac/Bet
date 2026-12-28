@@ -31,9 +31,11 @@ services:
       ConnectionStrings__Db: "Server=db;Database=OddsWatcher;User Id=sa;Password=${DB_PASSWORD};TrustServerCertificate=True"
       PulseScore__ApiKey: ${PULSESCORE_KEY:?upisi PULSESCORE_KEY u .env}
       Telegram__BotToken: ${TELEGRAM_TOKEN:?upisi TELEGRAM_TOKEN u .env}
-      # MaxBet ide kroz SSH tunel do uređaja kod kuće (deploy/README.md, „MaxBet preko kućne veze“); bez toga je isključen.
+      # MaxBet i Starbet idu kroz SSH tunel do računara kod kuće (deploy/README.md, „MaxBet preko kućne veze“); bez toga su isključeni.
       MaxBet__Enabled: ${MAXBET_ENABLED:-false}
       MaxBet__Proxy: ${MAXBET_PROXY:-}
+      Starbet__Enabled: ${STARBET_ENABLED:-false}
+      Starbet__Proxy: ${STARBET_PROXY:-}
     extra_hosts:
       # Server gledan iz kontejnera; na toj adresi (172.17.0.1) sluša tunel.
       - "host.docker.internal:host-gateway"

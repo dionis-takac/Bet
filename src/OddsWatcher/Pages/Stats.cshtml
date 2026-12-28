@@ -11,12 +11,15 @@
     string? Inv(decimal? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture);
     var Today = DateOnly.FromDateTime(Model.Local(DateTime.UtcNow));
     string Ci(double mean, double? margin) => margin is double m ? $"{Pct(mean)} ± {m:0.0}%" : Pct(mean);
+    // Kladionica čije su opklade na ovoj kartici: Mozzart za alarm i rano, inače ona čija je evidencija.
+    var bookName = BetKinds.Book(Model.Vrsta) is { } tb ? PulseScoreService.BookName(tb) : "Mozzart";
 }
 
 <ul class="nav nav-tabs mb-3">
     <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Alarm ? "active" : "")" href="@Model.Link(("Vrsta", "Alarm"), ("Ishod", null))">Alarm (poslednjih @Model.S.AlertWindowHours h)</a></li>
     <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Early ? "active" : "")" href="@Model.Link(("Vrsta", "Early"), ("Ishod", null))">Rano (@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma)</a></li>
     <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.MaxBet ? "active" : "")" href="@Model.Link(("Vrsta", "MaxBet"), ("Ishod", null))">MaxBet evidencija (bez alarma)</a></li>
+    <li class="nav-item"><a class="nav-link @(Model.Vrsta == BetKind.Starbet ? "active" : "")" href="@Model.Link(("Vrsta", "Starbet"), ("Ishod", null))">Starbet evidencija (bez alarma)</a></li>
 </ul>
 
 <form method="get" class="card card-body mb-3 py-2" id="filters">
@@ -40,7 +43,7 @@
                 <option value="">Sve</option>
                 @foreach (var l in Model.Leagues) { <option value="@l" selected="@(Model.Liga == l)">@l</option> }
             </select></div>
-        <div class="col-6 col-md-2"><label class="form-label mb-0">@(Model.Vrsta == BetKind.MaxBet ? "MaxBet" : "Mozzart") kvota</label>
+        <div class="col-6 col-md-2"><label class="form-label mb-0">@bookName kvota</label>
             <div class="input-group input-group-sm"><input type="number" step="0.01" min="1" name="KvotaOd" value="@Inv(Model.KvotaOd)" placeholder="od" class="form-control" aria-label="Kvota od" /><input type="number" step="0.01" min="1" name="KvotaDo" value="@Inv(Model.KvotaDo)" placeholder="do" class="form-control" aria-label="Kvota do" /></div></div>
         <div class="col-6 col-md-3"><label class="form-label mb-0">Promena Pinnacle kvote, % (minus = pad)</label>
             <div class="input-group input-group-sm"><input type="number" step="0.5" name="PromenaOd" value="@Inv(Model.PromenaOd)" placeholder="od, npr. -20" class="form-control" aria-label="Promena od" /><input type="number" step="0.5" name="PromenaDo" value="@Inv(Model.PromenaDo)" placeholder="do, npr. -5" class="form-control" aria-label="Promena do" /></div></div>
@@ -67,9 +70,9 @@
     {
         <text>Beleži se kad je Mozzart kvota bar @Model.S.EarlyMinEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže), između @Model.S.EarlyWindowHours h i @Model.S.AlertWindowHours h pre meča. <b>Za ovo ne stiže Telegram poruka.</b> @(Model.S.EarlyStats ? "" : "Trenutno je isključeno.")</text>
     }
-    else if (Model.Vrsta == BetKind.MaxBet)
+    else if (BetKinds.Book(Model.Vrsta) is not null)
     {
-        <text>Beleži se kad je MaxBet kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže)@(Model.S.HoldMinutes > 0 ? $" i to potraje bar {Model.S.HoldMinutes} min" : ""), u poslednjih @Model.S.AlertWindowHours h pre meča. Isto pravilo kao za Mozzart alarm, ali <b>za ovo ne stiže Telegram poruka</b>: samo se prati koliko često se dešava i da li bi se isplatilo.</text>
+        <text>Beleži se kad je @bookName kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže)@(Model.S.HoldMinutes > 0 ? $" i to potraje bar {Model.S.HoldMinutes} min" : ""), u poslednjih @Model.S.AlertWindowHours h pre meča. Isto pravilo kao za Mozzart alarm, ali <b>za ovo ne stiže Telegram poruka</b>: samo se prati koliko često se dešava i da li bi se isplatilo.</text>
     }
     else
     {
@@ -219,7 +222,7 @@ else
 <div class="table-responsive">
 <table class="table table-sm table-hover bg-white stack">
     <thead class="table-light">
-        <tr><th>Početak</th><th>Liga</th><th>Meč</th><th>Ishod</th><th>Pinnacle</th><th>Promena</th><th>@(Model.Vrsta == BetKind.MaxBet ? "MaxBet" : "Mozzart")</th><th>Iznad fer</th><th>Završna</th><th>Rezultat</th><th class="text-end">Zarada</th><th></th></tr>
+        <tr><th>Početak</th><th>Liga</th><th>Meč</th><th>Ishod</th><th>Pinnacle</th><th>Promena</th><th>@bookName</th><th>Iznad fer</th><th>Završna</th><th>Rezultat</th><th class="text-end">Zarada</th><th></th></tr>
     </thead>
     <tbody>
     @foreach (var b in Model.Bets.Take(500))
