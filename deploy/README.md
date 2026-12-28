@@ -100,7 +100,15 @@ systemctl status maxbet-tunnel --no-pager
 ```
 **Server**: u `.env` upiši `MAXBET_ENABLED=true` i `MAXBET_PROXY=socks5://host.docker.internal:1080`, pa `docker compose up -d`.
 Na „Mečevima“, u tehničkim detaljima, red „MaxBet“ treba da pokaže broj mečeva i „preko socks5://…“. Kad je uređaj ugašen, tamo piše greška, MaxBet se pokušava na 5 min, a Mozzart radi normalno.
-Za probu bez uređaja tunel može da drži i laptop: `ssh -i $HOME\.ssh\maxbet-tunnel -N -R 172.17.0.1:1080 tunnel@IP` (radi dok je prozor otvoren). Antivirus koji proverava HTTPS (npr. Avast) tada podmeće svoj sertifikat, pa ga aplikacija odbija; na uređaju bez takvog programa toga nema.
+**Bez posebnog uređaja (Windows računar):** tunel drži `deploy/maxbet-tunnel.ps1`. Pokreće ga zadatak „OddsWatcher MaxBet tunel“ pri prijavi, a posle prekida (san, pad interneta) se sam ponovo povezuje za 30 s. MaxBet tada radi samo dok je računar upaljen i budan. Zadatak se pravi jednom, u PowerShell-u:
+```powershell
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\Projects\Bet\deploy\maxbet-tunnel.ps1'
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'OddsWatcher MaxBet tunel' -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Settings $s
+Start-ScheduledTask 'OddsWatcher MaxBet tunel'
+```
+Dnevnik je u `%LOCALAPPDATA%\OddsWatcher\maxbet-tunnel.log`, a uklanja se sa `Unregister-ScheduledTask 'OddsWatcher MaxBet tunel'`.
+Mora Windows OpenSSH (`C:\Windows\System32\OpenSSH\ssh.exe`, to skripta i koristi): ssh iz Git Bash-a Avast presreće i podmeće svoj sertifikat, pa ga aplikacija odbija.
 
 ## Kopija baze
 
