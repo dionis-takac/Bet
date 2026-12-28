@@ -7,7 +7,7 @@ using OddsWatcher.Services;
 
 namespace OddsWatcher.Pages;
 
-public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
+public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker live) : PageModel
 {
     public const int MinSample = 200;
 
@@ -173,6 +173,12 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf) : PageModel
     }
 
     /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Kad automatski rezultat stigne (do 7 dana posle meča), on zamenjuje ručni.</summary>
+    /// <summary>Tekst rezultata uživo za meč u toku, npr. „uživo 2:1 · 74'“; null ako meč nije u toku.</summary>
+    public string? LiveText(string matchId) => live.Current.TryGetValue(matchId, out var x) ? $"uživo {x.Home}:{x.Away}" + (x.Status is { Length: > 0 } st ? $" · {st}" : "") : null;
+
+    /// <summary>Rezultati uživo za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
+    public IActionResult OnGetLive() => new JsonResult(live.Current.Keys.ToDictionary(id => id, id => LiveText(id)));
+
     public async Task<IActionResult> OnPostResultAsync(long id, BetResult ishod, CancellationToken ct)
     {
         if (!ModelState.IsValid) return BadRequest();

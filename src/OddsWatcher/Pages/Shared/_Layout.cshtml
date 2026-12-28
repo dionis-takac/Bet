@@ -28,6 +28,10 @@
         .tag-drop { display: inline-block; background: #ede9fe; color: #4c1d95; font-weight: 700; border-radius: 4px; padding: 0 5px; font-size: .75rem; white-space: nowrap; }
         td:not(.cell-play):not(.cell-early) .min { color: #6c757d; }
         .hint { cursor: help; }
+        /* Rezultat uživo u statistici */
+        .live { color: #b42318; font-weight: 600; white-space: nowrap; }
+        .live::before { content: "● "; animation: blink 1.5s step-start infinite; }
+        @@keyframes blink { 50% { opacity: 0; } }
         /* Polje sa kvotama: red po kladionici (oznaka levo, kvota desno), uvek isti raspored */
         .oc { display: inline-flex; flex-direction: column; gap: 1px; min-width: 5.75rem; font-variant-numeric: tabular-nums; }
         .oc-row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding: 0 .35rem; border-radius: 4px; border-left: 3px solid transparent; white-space: nowrap; }

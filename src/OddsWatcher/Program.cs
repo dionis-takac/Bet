@@ -28,6 +28,8 @@ builder.Services.AddHttpClient(nameof(ResultsService), c =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 builder.Services.AddSingleton<ResultsService>();
+builder.Services.AddSingleton<LiveScoresWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveScoresWorker>());
 // Dodatne kladionice (MaxBet, Starbet): zaglavlja kao kad sajt zove svoj API iz Chrome-a, a kolačići (__cf_bm, sesija) se čuvaju
 // između zahteva kao u pregledaču. Odeljak podešavanja nosi ime kladionice: Proxy (npr. socks5://host.docker.internal:1080) šalje
 // samo njene zahteve kroz SSH tunel do kućnog računara, jer Cloudflare odbija adrese iz data centra (deploy/README.md);
