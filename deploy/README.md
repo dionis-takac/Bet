@@ -75,7 +75,8 @@ Bez javne strane može i kroz SSH tunel. **Laptop:** `ssh -L 8052:localhost:5052
 
 ## Nova verzija
 
-Ponovi korak 2, pa na **serveru**: `cd /opt/oddswatcher && tar -xzf oddswatcher.tar.gz && docker compose up -d --build`. `.env` i baza ostaju.
+Ponovi korak 2, pa na **serveru**: `cd /opt/oddswatcher && rm -rf src && tar -xzf oddswatcher.tar.gz && docker compose up -d --build`. `.env` i baza ostaju.
+`rm -rf src` briše stari kod, jer `tar` ne briše fajlove kojih u novoj verziji više nema, pa bi pravljenje palo. Kad pravljenje padne, stara verzija radi dalje.
 
 ## MaxBet preko kućne veze
 
