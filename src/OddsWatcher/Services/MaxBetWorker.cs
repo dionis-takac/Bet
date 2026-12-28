@@ -12,6 +12,11 @@ public class MaxBetWorker(MaxBetService maxbet, WatcherState state, TimeProvider
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!maxbet.Enabled)
+        {
+            log.LogInformation("MaxBet je isključen (MaxBet:Enabled), API se ne zove");
+            return;
+        }
         var blocked = 0;
         // Bez čekanja na početku: Pinnacle preuzimanje kreće odmah i treba mu MaxBet ponuda (inače je PulseScoreService sam preuzme).
 

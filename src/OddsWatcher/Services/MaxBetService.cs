@@ -19,9 +19,12 @@ public record MaxBetMatch(long Id, int MatchCode, Sport Sport, string League, st
 /// Ponuda sa MaxBet REST API-ja koji koristi i njihov sajt. Adrese nisu zvanično dokumentovane.
 /// API je javan, ali stoji iza Cloudflare-a: zahtevi nose zaglavlja pregledača, a kad Cloudflare traži proveru
 /// (JavaScript koji HttpClient ne može da izvrši), ne pokušavamo da je zaobiđemo nego MaxBetWorker pauzira.
+/// Isključeno dok se u podešavanjima ne postavi MaxBet:Enabled = true; tada se API uopšte ne zove.
 /// </summary>
-public class MaxBetService(IHttpClientFactory httpFactory, TimeProvider clock)
+public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config, TimeProvider clock)
 {
+    public bool Enabled => config.GetValue<bool>("MaxBet:Enabled");
+
     public const string Referer = "https://www.maxbet.rs/sr/sportsko-kladjenje/vremenska-ponuda";
     static readonly TimeSpan DictionaryEvery = TimeSpan.FromHours(12);
 
@@ -72,6 +75,7 @@ public class MaxBetService(IHttpClientFactory httpFactory, TimeProvider clock)
     /// <summary>Za prikaz u tehničkim detaljima.</summary>
     public string Status(TimeZoneInfo tz)
     {
+        if (!Enabled) return "MaxBet: isključen (MaxBet:Enabled), API se ne zove";
         string L(DateTime utc) => TimeHelper.ToLocal(utc, tz).ToString("dd.MM. HH:mm");
         var counts = string.Join(", ", Codes.Keys.Where(_latest.ContainsKey).Select(x => $"{x.Icon} {_latest[x].Matches.Count}"));
         var ok = LastSuccessUtc is { } t ? $"poslednje preuzimanje {L(t)} ({counts})" : "još nije preuzeto";
@@ -89,6 +93,7 @@ public class MaxBetService(IHttpClientFactory httpFactory, TimeProvider clock)
     /// </summary>
     public async Task<List<MaxBetMatch>> FreshOrFetchAsync(Sport sport, TimeSpan maxAge, CancellationToken ct)
     {
+        if (!Enabled) return [];
         if (_latest.TryGetValue(sport, out var c) && clock.GetUtcNow().UtcDateTime - c.FetchedUtc <= maxAge) return c.Matches;
         if (clock.GetUtcNow().UtcDateTime < BlockedUntilUtc) return [];
         await _fetchLock.WaitAsync(ct);
