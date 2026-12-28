@@ -7,14 +7,18 @@ namespace OddsWatcher.Services;
 /// Starbet ponuda preko istih poziva koje koristi njihov sajt (ASP.NET „page methods“ na /Oblozuvanje.aspx). Adrese nisu zvanično dokumentovane.
 /// Pozivi traže sesijski kolačić, pa se strana za klađenje otvara pre njih, kao u pregledaču. Spisak liga po sportu daje GetSportoviSoLigi,
 /// a ponudu svih liga jednog sporta GetLiga. Zbirna ponuda za košarku nema pobednika sa produžecima, pa se on uzima
-/// iz svih igara meča (GetTipoviV2), i to samo za mečeve uparene sa Pinnacle-om (CompleteAsync).
+/// iz svih igara meča (GetTipoviV2), i to samo za mečeve uparene sa Pinnacle-om u poslednjem satu pred početak (CompleteAsync).
+/// Ponovo se traži tek kad se promene kvote meča iz zbirne ponude, a najkasnije posle WinnerMax.
 /// </summary>
 public class StarbetService(IHttpClientFactory httpFactory, IConfiguration config, TimeProvider clock, ILogger<StarbetService> log) : OddsFeed(config, clock)
 {
     public const string Page = "https://starbet.rs/Oblozuvanje.aspx";
     static readonly TimeSpan SessionEvery = TimeSpan.FromMinutes(20);
     static readonly TimeSpan MenuEvery = TimeSpan.FromMinutes(30);
-    static readonly TimeSpan WinnerEvery = TimeSpan.FromMinutes(4);
+    /// <summary>Do WinnerFresh se pobednik ne traži ponovo; posle toga samo ako su se promenile kvote meča iz zbirne ponude, a najkasnije posle WinnerMax.</summary>
+    static readonly TimeSpan WinnerFresh = TimeSpan.FromMinutes(4), WinnerMax = TimeSpan.FromMinutes(30);
+    /// <summary>Kvote iz zbirne ponude koje se prate za promenu: 1/X/2 bez produžetaka i hendikep.</summary>
+    static readonly int[] RegularCodes = [1, 2, 10, 121, 123];
 
     public override string Key => PulseScoreService.StarbetKey;
     public override string Name => "Starbet";
@@ -40,7 +44,19 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
 
     DateTime _sessionUtc = DateTime.MinValue;
     (DateTime FetchedUtc, Dictionary<Sport, List<int>> Leagues)? _menu;
-    readonly ConcurrentDictionary<string, (DateTime FetchedUtc, decimal[]? Winner)> _winners = new();
+    readonly ConcurrentDictionary<string, (DateTime FetchedUtc, string Regular, decimal[]? Winner)> _winners = new();
+    /// <summary>Kvote iz poslednje zbirne ponude po meču, za proveru da li se meč promenio.</summary>
+    readonly ConcurrentDictionary<string, string> _regular = new();
+
+    bool Valid(string id, out decimal[]? winner)
+    {
+        winner = null;
+        if (!_winners.TryGetValue(id, out var c)) return false;
+        var age = Now - c.FetchedUtc;
+        if (age >= WinnerMax || age >= WinnerFresh && _regular.GetValueOrDefault(id) != c.Regular) return false;
+        winner = c.Winner;
+        return true;
+    }
     readonly SemaphoreSlim _winnerLock = new(1, 1);
 
     HttpClient Http => httpFactory.CreateClient(nameof(StarbetService));
@@ -67,7 +83,11 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
                 if (p.PN?.Split(" : ", 2) is not [var home, var away]) continue;
                 decimal? P(int tid) => p.T?.FirstOrDefault(t => t.TID == tid)?.K;
                 var winner = sport == Sport.Basketball ? null : All((sport.ThreeWay ? ThreeWay : TwoWay).Select(P).ToArray());
-                if (sport == Sport.Basketball && _winners.TryGetValue(p.PID.ToString(), out var w) && Now - w.FetchedUtc < WinnerEvery) winner = w.Winner;
+                if (sport == Sport.Basketball)
+                {
+                    _regular[p.PID.ToString()] = string.Join("|", RegularCodes.Select(P));
+                    if (Valid(p.PID.ToString(), out var w)) winner = w;
+                }
                 list.Add(new FeedMatch(p.PID.ToString(), sport, p.LN ?? l.LN ?? "", home.Trim(), away.Trim(), p.DI.UtcDateTime,
                     winner, sport == Sport.Football ? All(GoalCodes.Select(P).ToArray()) : null));
             }
@@ -78,17 +98,21 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
     public override async Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct)
     {
         if (m.Sport != Sport.Basketball || m.Winner is not null || !Enabled || !InHours || Now < BlockedUntilUtc) return m;
-        if (_winners.TryGetValue(m.Id, out var c) && Now - c.FetchedUtc < WinnerEvery) return m with { Winner = c.Winner };
+        if (Valid(m.Id, out var cached)) return m with { Winner = cached };
         await _winnerLock.WaitAsync(ct);
         try
         {
-            if (_winners.TryGetValue(m.Id, out c) && Now - c.FetchedUtc < WinnerEvery) return m with { Winner = c.Winner };
+            if (Valid(m.Id, out cached)) return m with { Winner = cached };
             await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(800, 2500)), ct); // ne u rafalu
             var games = await PostAsync<List<Game>>("GetTipoviV2", new { PairId = long.Parse(m.Id) }, ct);
             var tips = games.SelectMany(g => g.T ?? []).ToList();
             var winner = All(BasketballWinner.Select(id => tips.FirstOrDefault(t => t.TipID == id)?.Kvota).ToArray());
-            _winners[m.Id] = (Now, winner);
-            foreach (var old in _winners.Where(x => Now - x.Value.FetchedUtc > TimeSpan.FromHours(3)).Select(x => x.Key).ToList()) _winners.TryRemove(old, out _);
+            _winners[m.Id] = (Now, _regular.GetValueOrDefault(m.Id) ?? "", winner);
+            foreach (var old in _winners.Where(x => Now - x.Value.FetchedUtc > TimeSpan.FromHours(3)).Select(x => x.Key).ToList())
+            {
+                _winners.TryRemove(old, out _);
+                _regular.TryRemove(old, out _);
+            }
             return m with { Winner = winner };
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

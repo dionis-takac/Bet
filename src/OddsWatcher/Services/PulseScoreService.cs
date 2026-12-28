@@ -264,8 +264,10 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             var sharpWinner = Winner(sport, p.Sharp);
             var mozzart = p.Mozzart is { } b && b.Live != true && b.StartTime.ToUniversalTime() > now && Plausible(sharpWinner, Winner(sport, b)) ? b : null;
             var extra = new Dictionary<OddsFeed, FeedMatch>();
+            // Dopuna (posebni pozivi, npr. Starbet pobednik košarke) samo u poslednjih AlertWindowHours, jer se samo tada i beleži u evidenciju.
+            var soon = p.Sharp.StartTime.ToUniversalTime() <= now.AddHours(s.AlertWindowHours);
             foreach (var (feed, x) in p.Extra.Where(e => e.Value.KickoffUtc > now))
-                if (await feed.CompleteAsync(x, ct) is var full && Plausible(sharpWinner, full.Winner)) extra[feed] = full;
+                if ((soon ? await feed.CompleteAsync(x, ct) : x) is var full && Plausible(sharpWinner, full.Winner)) extra[feed] = full;
             if (mozzart is not null || extra.Count > 0) usable.Add(p with { Mozzart = mozzart, Extra = extra });
         }
         if (usable.Count == 0) return 0;
