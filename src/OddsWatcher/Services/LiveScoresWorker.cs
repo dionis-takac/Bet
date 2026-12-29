@@ -54,7 +54,7 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
         {
             if (!g.Key.Sport.HasResults)
             {
-                foreach (var v in g) view[v.MatchId] = new("u toku · LiveScore nema ovaj sport, ishod upiši ručno", false);
+                foreach (var v in g) view[v.MatchId] = new("u toku · ishod stiže sa bet365 posle meča", false);
                 continue;
             }
             Dictionary<string, MatchState> states;
