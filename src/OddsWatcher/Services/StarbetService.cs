@@ -10,7 +10,7 @@ namespace OddsWatcher.Services;
 /// iz svih igara meča (GetTipoviV2), i to samo za mečeve uparene sa Pinnacle-om u poslednjem satu pred početak (CompleteAsync).
 /// Ponovo se traži tek kad se promene kvote meča iz zbirne ponude, a najkasnije posle WinnerMax.
 /// </summary>
-public class StarbetService(IHttpClientFactory httpFactory, IConfiguration config, TimeProvider clock, ILogger<StarbetService> log) : OddsFeed(config, clock)
+public class StarbetService(IHttpClientFactory httpFactory, IConfiguration config, SettingsCache settings, TimeProvider clock, ILogger<StarbetService> log) : OddsFeed(config, settings, clock)
 {
     public const string Page = "https://starbet.rs/Oblozuvanje.aspx";
     static readonly TimeSpan SessionEvery = TimeSpan.FromMinutes(20);

@@ -57,6 +57,7 @@ void AddFeedClient(string name, string section, string baseUrl, string accept, s
 AddFeedClient(nameof(MaxBetService), "MaxBet", "https://www.maxbet.rs/restapi/", "application/json, text/plain, */*", MaxBetService.Referer);
 // Starbet stranu zove jQuery-jem, pa i ovo zaglavlje Accept.
 AddFeedClient(nameof(StarbetService), "Starbet", "https://starbet.rs/", "application/json, text/javascript, */*; q=0.01", StarbetService.Page);
+builder.Services.AddSingleton<SettingsCache>();
 builder.Services.AddSingleton<MaxBetService>();
 builder.Services.AddSingleton<StarbetService>();
 builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<MaxBetService>());

@@ -1,7 +1,7 @@
 namespace OddsWatcher.Services;
 
 /// <summary>
-/// Preuzima ponudu jedne dodatne kladionice (OddsFeed) na svakih 5 minuta, samo u njeno radno vreme. Da saobraćaj liči na otvoren sajt,
+/// Preuzima ponudu jedne dodatne kladionice (OddsFeed) na svakih 5 minuta, osim u noćnoj pauzi iz Podešavanja. Da saobraćaj liči na otvoren sajt,
 /// a ne na skriptu, termin se pomera nasumično za do pola minuta, a sportovi se preuzimaju jedan za drugim sa par sekundi razmaka.
 /// Kad Cloudflare blokira ili traži proveru, pauza raste (15, 30, 60 min) dok zahtevi ponovo ne prođu.
 /// </summary>
@@ -49,11 +49,13 @@ public class OddsFeedWorker(OddsFeed feed, WatcherState state, TimeProvider cloc
         {
             if (!feed.InHours)
             {
-                // Van dozvoljenog perioda nema nijednog zahteva; kreće par minuta posle početka, ne u sekund tačno.
+                // U noćnoj pauzi nema nijednog zahteva; kreće par minuta posle njenog kraja, ne u sekund tačno.
+                // Proverava se bar na 10 min, da izmena noćne pauze u Podešavanjima važi odmah.
                 var start = feed.NextStartUtc().AddSeconds(Random.Shared.Next(30, 300));
                 log.LogInformation("{Feed} miruje do {Start:dd.MM HH:mm} UTC", feed.Name, start);
                 var delay = start - clock.GetUtcNow().UtcDateTime;
-                try { await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.FromMinutes(1), clock, stoppingToken); }
+                delay = delay <= TimeSpan.Zero ? TimeSpan.FromMinutes(1) : delay > TimeSpan.FromMinutes(10) ? TimeSpan.FromMinutes(10) : delay;
+                try { await Task.Delay(delay, clock, stoppingToken); }
                 catch (OperationCanceledException) { break; }
                 continue;
             }

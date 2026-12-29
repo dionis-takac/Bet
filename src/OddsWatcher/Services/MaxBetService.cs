@@ -6,7 +6,7 @@ namespace OddsWatcher.Services;
 /// MaxBet ponuda sa REST API-ja koji koristi i njihov sajt (/restapi/offer/sr/sport/{sport}/mob). Adrese nisu zvanično dokumentovane.
 /// Kvote su po brojčanim kodovima tipova; ovde se uzimaju samo konačni ishod i golovi 0-2 / 3+.
 /// </summary>
-public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config, TimeProvider clock) : OddsFeed(config, clock)
+public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config, SettingsCache settings, TimeProvider clock) : OddsFeed(config, settings, clock)
 {
     public const string Referer = "https://www.maxbet.rs/sr/sportsko-kladjenje/vremenska-ponuda";
 

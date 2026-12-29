@@ -15,9 +15,10 @@ public class FeedBlockedException(string feed, HttpStatusCode status, string rea
 /// Dodatna kladionica čije se kvote uzimaju sa API-ja njenog sajta (MaxBet, Starbet): samo za prikaz i evidenciju, bez alarma.
 /// Sajtovi stoje iza Cloudflare-a, koji odbija adrese iz data centra, pa zahtevi sa servera idu kroz tunel do kućnog računara (Proxy).
 /// Kad Cloudflare ipak traži proveru, ne zaobilazi se nego OddsFeedWorker pauzira.
-/// Podešavanja su u odeljku sa imenom kladionice: Enabled (podrazumevano isključeno, tada nema nijednog zahteva), Proxy, FromHour i ToHour.
+/// Podešavanja su u odeljku sa imenom kladionice: Enabled (podrazumevano isključeno, tada nema nijednog zahteva) i Proxy.
+/// U noćnoj pauzi iz Podešavanja (kao i PulseScore) nema nijednog zahteva, osim na „Proveri sada“.
 /// </summary>
-public abstract class OddsFeed(IConfiguration config, TimeProvider clock)
+public abstract class OddsFeed(IConfiguration config, SettingsCache settings, TimeProvider clock)
 {
     /// <summary>Ključ u bazi (OddsCurrent.Bookmaker) i naziv odeljka podešavanja.</summary>
     public abstract string Key { get; }
@@ -32,19 +33,11 @@ public abstract class OddsFeed(IConfiguration config, TimeProvider clock)
     public bool Enabled => config.GetValue<bool>($"{Name}:Enabled");
     public string? Proxy => config[$"{Name}:Proxy"] is { Length: > 0 } p ? p : null;
 
-    /// <summary>Zove se samo od FromHour do ToHour po beogradskom vremenu (podrazumevano 10–23 h), bez obzira na računar sa tunelom.</summary>
-    public int FromHour => config.GetValue($"{Name}:FromHour", 10);
-    public int ToHour => config.GetValue($"{Name}:ToHour", 23);
-    static readonly TimeZoneInfo Belgrade = TimeHelper.Zone("Europe/Belgrade");
-    public bool InHours => TimeHelper.InHourRange(TimeHelper.ToLocal(Now, Belgrade).Hour, FromHour, ToHour);
+    /// <summary>Van noćne pauze iz Podešavanja (ista kao za PulseScore), bez obzira na računar sa tunelom.</summary>
+    public bool InHours => !settings.Quiet(Now);
 
-    /// <summary>Sledeći početak dozvoljenog perioda (FromHour:00), u UTC.</summary>
-    public DateTime NextStartUtc()
-    {
-        var local = TimeHelper.ToLocal(Now, Belgrade);
-        var start = local.Date.AddHours(FromHour);
-        return TimeHelper.ToUtc(start > local ? start : start.AddDays(1), Belgrade);
-    }
+    /// <summary>Kraj noćne pauze, u UTC.</summary>
+    public DateTime NextStartUtc() => settings.QuietEndUtc(Now);
 
     public record Snapshot(DateTime FetchedUtc, List<FeedMatch> Matches);
     readonly ConcurrentDictionary<Sport, Snapshot> _latest = new();
@@ -62,7 +55,8 @@ public abstract class OddsFeed(IConfiguration config, TimeProvider clock)
         string L(DateTime utc) => TimeHelper.ToLocal(utc, tz).ToString("dd.MM. HH:mm");
         var counts = string.Join(", ", Sports.Where(_latest.ContainsKey).Select(x => $"{x.Icon} {_latest[x].Matches.Count}"));
         var ok = LastSuccessUtc is { } t ? $"poslednje preuzimanje {L(t)} ({counts})" : "još nije preuzeto";
-        var hours = $" · radi {FromHour:00}–{ToHour:00} h" + (InHours ? "" : ", sada miruje");
+        var s = settings.Get();
+        var hours = $" · noćna pauza {s.QuietFromHour:00}–{s.QuietToHour:00} h" + (InHours ? "" : ", sada miruje");
         var via = Proxy is { } p ? $" · preko {p}" : "";
         var blocked = BlockedUntilUtc > Now ? $", pauza do {L(BlockedUntilUtc)}" : "";
         return $"{Name}: {ok}{hours}{via}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
