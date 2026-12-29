@@ -209,8 +209,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     /// <summary>bet365 je na PulseScore-u pod /api/v3/bet365, ostale kladionice pod /api/{kladionica}.</summary>
     static string BookPath(string book) => book == Bet365Key ? "v3/bet365" : book;
 
-    /// <summary>Stoni tenis se preskače kad je potrošeno više od proseka za protekli deo meseca (uz 5% rezerve).</summary>
-    async Task<bool> OverBudgetAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    /// <summary>Stoni tenis i bet365 rezultati uživo se preskaču kad je potrošeno više od proseka za protekli deo meseca (uz 5% rezerve).</summary>
+    public async Task<bool> OverBudgetAsync(AppDbContext db, AppSettings s, CancellationToken ct)
     {
         var now = Now;
         var start = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -218,6 +218,9 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         return await CallsThisMonthAsync(db, ct) >= s.PulseMonthlyCalls * part * 0.95;
     }
     static readonly TimeSpan SaveCallsRetry = TimeSpan.FromMinutes(30);
+
+    /// <summary>bet365 poziv van preuzimanja kvota (Bet365LiveWorker), sa istim brojanjem poziva i razmakom od minut; null za 404.</summary>
+    public Task<T?> Bet365Async<T>(string path, AppSettings s, CancellationToken ct) where T : class => GetAsync<T>(Bet365Key, $"/api/{BookPath(Bet365Key)}{path}", s, ct);
 
     async Task FetchPageAsync(Listing x, Sport sport, AppSettings s, CancellationToken ct) =>
         x.Add(await GetAsync<PsPage>(x.Book, $"/api/{BookPath(x.Book)}/{sport.Path}/events?page={x.Calls + 1}&limit={PageSize}", s, ct)
