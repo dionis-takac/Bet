@@ -179,7 +179,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     /// <summary>Isto za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
     public IActionResult OnGetLive() => new JsonResult(live.Current.Keys.Union(bet365.Current.Keys).ToDictionary(id => id, id => Live(id) is { } x ? new { text = x.Text, live = x.Live } : null));
 
-    /// <summary>Dugme „Osveži rezultate uživo“: LiveScore (besplatno) i bet365 za mečeve koje LiveScore ne prati (po poziv za svaki).</summary>
+    /// <summary>Dugme „Osveži rezultate uživo“: LiveScore (besplatno) i bet365 za mečeve koje LiveScore ne prati (1–3 poziva po sportu).</summary>
     public IActionResult OnPostRefreshLive()
     {
         live.RefreshNow();

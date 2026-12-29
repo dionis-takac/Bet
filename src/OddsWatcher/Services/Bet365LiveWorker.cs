@@ -6,22 +6,20 @@ namespace OddsWatcher.Services;
 
 /// <summary>
 /// Rezultat uživo i konačan ishod sa bet365 (PulseScore), samo za opklade na čekanju čiji meč LiveScore ne prati uživo
-/// (npr. rumunska košarka, stoni tenis). Meč se jednom traži među mečevima uživo tog sporta (/live-events?sport=, najviše 3 strane),
-/// zatim se čita samo on (/live-events/events/{id}) na PollEvery ili na dugme, a kad više nije u toku, jednom njegov rezultat (/results/events/{id}).
+/// (npr. rumunska košarka, stoni tenis). Na PollEvery (ili na dugme) se po sportu čita lista mečeva uživo (/live-events?sport=,
+/// 30 po pozivu, najviše MaxPages strana), pa jedan poziv daje rezultat za sve tvoje mečeve tog sporta sa te strane.
+/// Meč koji je bio u listi, a više nije, završen je: tada se jednom čita njegov rezultat (/results/events/{id}).
 /// Troši PulseScore pozive (bet365 1 u minutu), pa se preskače kad potrošnja ide iznad proseka za taj deo meseca; radi i u noćnoj pauzi.
 /// </summary>
 public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreService pulse, LiveScoresWorker liveScores, WatcherState state,
     TimeProvider clock, ILogger<Bet365LiveWorker> log) : BackgroundService
 {
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
-    /// <summary>Koliko često se čita jedan meč; na bet365 je 1 poziv u minutu za sve, pa više mečeva odjednom ide redom.</summary>
+    /// <summary>Koliko često se čita lista mečeva uživo jednog sporta.</summary>
     static readonly TimeSpan PollEvery = TimeSpan.FromMinutes(10);
-    /// <summary>Meč koji nije nađen među mečevima uživo traži se ponovo tek posle ovoliko (sport po sport).</summary>
-    static readonly TimeSpan DiscoverEvery = TimeSpan.FromMinutes(10);
     static readonly TimeSpan MaxDuration = TimeSpan.FromHours(4);
-    const int MaxDiscoverPages = 3;
-    /// <summary>Meč koji bet365 nema traži se najviše ovoliko puta (svaki put do MaxDiscoverPages poziva).</summary>
-    const int MaxDiscoverTries = 3;
+    /// <summary>Najviše strana (po 30 mečeva) liste jednog sporta u jednom čitanju.</summary>
+    const int MaxPages = 3;
 
     record Stat(string? Name, string? Home, string? Away);
     record Info([property: JsonPropertyName("SS")] string? Score, List<Stat>? Stats);
@@ -30,19 +28,18 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
     record LivePage(bool HasNextPage, List<LiveEvent>? Events);
     record One(LiveEvent? Data);
 
-    readonly Dictionary<string, string> _events = [];        // ID meča -> bet365 eventId
-    readonly Dictionary<Sport, DateTime> _discovered = [];
-    readonly Dictionary<string, DateTime> _polled = [];
-    readonly Dictionary<string, int> _tries = [];
+    /// <summary>ID meča -> bet365 eventId, za mečeve koji su bili u listi uživo.</summary>
+    readonly Dictionary<string, string> _events = [];
+    readonly Dictionary<Sport, DateTime> _polled = [];
 
-    /// <summary>Prikaz po ID-u meča; ima prednost pred LiveScoresWorker-om, jer postoji samo kad LiveScore nema rezultat uživo.</summary>
+    /// <summary>Prikaz po ID-u meča; ima prednost pred LiveScoresWorker-om, jer postoji samo kad LiveScore nema rezultat uživo. Puni se sport po sport.</summary>
     public IReadOnlyDictionary<string, LiveView> Current => _views;
-    Dictionary<string, LiveView> _views = [];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, LiveView> _views = new();
 
     readonly SemaphoreSlim _wake = new(0, 1);
     volatile bool _force;
 
-    /// <summary>Dugme „Osveži rezultate uživo“: odmah čita sve takve mečeve, bez čekanja PollEvery (troši po poziv za svaki).</summary>
+    /// <summary>Dugme „Osveži rezultate uživo“: odmah čita liste uživo svih takvih sportova (1–3 poziva po sportu).</summary>
     public void RefreshNow()
     {
         _force = true;
@@ -71,80 +68,85 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
         var from = now - MaxDuration;
         await using var db = await dbf.CreateDbContextAsync(ct);
         var bets = await db.ValueBets.Where(v => v.Result == BetResult.Pending && v.CommenceTimeUtc <= now && v.CommenceTimeUtc >= from).ToListAsync(ct);
-        // Samo mečevi za koje LiveScore nema rezultat uživo (nema ga, nije nađen ili ga ne prati); jedna provera po meču.
+        // Samo mečevi za koje LiveScore nema rezultat uživo (nema ga, nije nađen ili ga ne prati); jedan po meču.
         var need = bets.Where(v => liveScores.Current.TryGetValue(v.MatchId, out var l) && !l.Live).DistinctBy(v => v.MatchId).ToList();
-        var views = _views.Where(x => need.Any(v => v.MatchId == x.Key)).ToDictionary(x => x.Key, x => x.Value);
-        if (need.Count == 0) { _views = views; return; }
+        foreach (var old in _views.Keys.Where(k => need.All(v => v.MatchId != k)).ToList()) _views.TryRemove(old, out _);
+        foreach (var old in _events.Keys.Where(k => bets.All(v => v.MatchId != k)).ToList()) _events.Remove(old);
+        if (need.Count == 0) return;
 
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
         if (await pulse.OverBudgetAsync(db, s, ct))
         {
-            foreach (var v in need) views.TryAdd(v.MatchId, new("u toku · bet365 preskočen, pozivi se čuvaju za Mozzart", false));
-            _views = views;
+            foreach (var v in need) _views.TryAdd(v.MatchId, new("u toku · bet365 preskočen, pozivi se čuvaju za Mozzart", false));
             return;
         }
+        var tz = TimeHelper.Zone(s.TimeZoneId);
 
-        foreach (var g in need.Where(v => !_events.ContainsKey(v.MatchId) && _tries.GetValueOrDefault(v.MatchId) < MaxDiscoverTries).GroupBy(v => Sport.Of(v.SportKey)))
+        foreach (var g in need.GroupBy(v => Sport.Of(v.SportKey)))
         {
-            if (!force && _discovered.TryGetValue(g.Key, out var at) && now - at < DiscoverEvery) continue;
-            _discovered[g.Key] = now;
-            foreach (var v in g) _tries[v.MatchId] = _tries.GetValueOrDefault(v.MatchId) + 1;
-            await DiscoverAsync(g.Key, g.ToList(), s, ct);
-        }
+            if (!force && _polled.TryGetValue(g.Key, out var at) && now - at < PollEvery) continue;
+            _polled[g.Key] = now;
+            var seen = await ReadListAsync(g.Key, g.ToList(), s, ct);
 
-        foreach (var v in need)
-        {
-            if (!_events.TryGetValue(v.MatchId, out var id))
+            foreach (var v in g)
             {
-                views[v.MatchId] = new("u toku · nema rezultata uživo (ni na bet365)", false);
-                continue;
+                if (seen.TryGetValue(v.MatchId, out var e))
+                {
+                    _views[v.MatchId] = new($"uživo {Text(e)} (bet365, {TimeHelper.ToLocal(clock.GetUtcNow().UtcDateTime, tz):HH:mm})", true);
+                    continue;
+                }
+                if (!_events.Remove(v.MatchId, out var id))
+                {
+                    _views[v.MatchId] = new("u toku · nema rezultata uživo (ni na bet365)", false);
+                    continue;
+                }
+                // Bio je u listi, a više nije: završen, pa se jednom čita rezultat i meč se više ne prati.
+                var done = (await pulse.Bet365Async<One>($"/results/events/{id}", s, ct))?.Data;
+                if (done?.MatchClock?.Phase != "FINISHED" || Final(g.Key, v, done) is not { } f)
+                {
+                    _views[v.MatchId] = new(done is null ? "završen na bet365, rezultat nije stigao · upiši ručno" : $"kraj {Text(done)} (bet365) · upiši ručno", false);
+                    continue;
+                }
+                foreach (var b in bets.Where(b => b.MatchId == v.MatchId))
+                {
+                    (b.HomeScore, b.AwayScore) = f;
+                    b.Result = ValueBetService.Outcome(b, f.Home, f.Away);
+                    b.SettledUtc = clock.GetUtcNow().UtcDateTime;
+                }
+                _views.TryRemove(v.MatchId, out _);
+                state.Add($"Statistika: {v.HomeTeam} – {v.AwayTeam} obračunato po bet365 rezultatu {f.Home}:{f.Away}.");
             }
-            if (!force && _polled.TryGetValue(v.MatchId, out var last) && now - last < PollEvery) continue;
-            _polled[v.MatchId] = now;
-
-            var live = (await pulse.Bet365Async<One>($"/live-events/events/{id}", s, ct))?.Data;
-            if (live is not null)
-            {
-                views[v.MatchId] = new($"uživo {Text(live)} (bet365, {TimeHelper.ToLocal(now, TimeHelper.Zone(s.TimeZoneId)):HH:mm})", true);
-                continue;
-            }
-            // Više nije u toku: rezultat jednom, pa se meč više ne prati.
-            var done = (await pulse.Bet365Async<One>($"/results/events/{id}", s, ct))?.Data;
-            _events.Remove(v.MatchId);
-            if (done?.MatchClock?.Phase != "FINISHED" || Final(Sport.Of(v.SportKey), v, done) is not { } f)
-            {
-                views[v.MatchId] = new(done is null ? "završen na bet365, rezultat nije stigao · upiši ručno" : $"kraj {Text(done)} (bet365) · upiši ručno", false);
-                continue;
-            }
-            foreach (var b in bets.Where(b => b.MatchId == v.MatchId))
-            {
-                (b.HomeScore, b.AwayScore) = f;
-                b.Result = ValueBetService.Outcome(b, f.Home, f.Away);
-                b.SettledUtc = now;
-            }
-            views.Remove(v.MatchId);
-            state.Add($"Statistika: {v.HomeTeam} – {v.AwayTeam} obračunato po bet365 rezultatu {f.Home}:{f.Away}.");
+            await db.SaveChangesAsync(ct);
         }
-        await db.SaveChangesAsync(ct);
-        _views = views;
-        foreach (var old in _polled.Keys.Where(k => need.All(v => v.MatchId != k)).ToList()) _polled.Remove(old);
-        foreach (var old in _tries.Keys.Where(k => bets.All(v => v.MatchId != k)).ToList()) _tries.Remove(old);
     }
 
-    /// <summary>Mečevi uživo tog sporta, strana po strana dok se ne nađu svi ili do MaxDiscoverPages; vreme početka bet365 ne daje, pa se poredi samo po imenima.</summary>
-    async Task DiscoverAsync(Sport sport, List<ValueBet> bets, AppSettings s, CancellationToken ct)
+    /// <summary>
+    /// Lista mečeva uživo sporta, strana po strana dok se ne nađu svi traženi ili do MaxPages. Meč koji je već bio u listi prepoznaje se
+    /// po bet365 ID-u, a novi po imenima (vreme početka bet365 ovde ne daje).
+    /// </summary>
+    async Task<Dictionary<string, LiveEvent>> ReadListAsync(Sport sport, List<ValueBet> bets, AppSettings s, CancellationToken ct)
     {
-        var missing = bets;
-        for (var page = 1; page <= MaxDiscoverPages && missing.Count > 0; page++)
+        var seen = new Dictionary<string, LiveEvent>();
+        for (var page = 1; page <= MaxPages && seen.Count < bets.Count; page++)
         {
             var data = await pulse.Bet365Async<LivePage>($"/live-events?sport={sport.Path}&page={page}&limit=30", s, ct);
             var events = (data?.Events ?? []).Where(e => e.Home is not null && e.Away is not null).ToList();
-            static TeamMatcher.Team2 Key(ValueBet b) => new(b.League, b.HomeTeam, b.AwayTeam, b.CommenceTimeUtc);
-            var pairs = TeamMatcher.Pair(missing, Key, events, e => new TeamMatcher.Team2(e.League ?? "", e.Home!, e.Away!, missing[0].CommenceTimeUtc), TimeSpan.FromDays(1), sport.People);
-            foreach (var (b, e) in pairs) _events[b.MatchId] = e.EventId;
-            missing = missing.Where(b => !_events.ContainsKey(b.MatchId)).ToList();
+            foreach (var b in bets.Where(b => !seen.ContainsKey(b.MatchId) && _events.ContainsKey(b.MatchId)))
+                if (events.FirstOrDefault(e => e.EventId == _events[b.MatchId]) is { } known) seen[b.MatchId] = known;
+            var rest = bets.Where(b => !seen.ContainsKey(b.MatchId) && !_events.ContainsKey(b.MatchId)).ToList();
+            if (rest.Count > 0)
+            {
+                static TeamMatcher.Team2 Key(ValueBet b) => new(b.League, b.HomeTeam, b.AwayTeam, b.CommenceTimeUtc);
+                var at = rest[0].CommenceTimeUtc;
+                foreach (var (b, e) in TeamMatcher.Pair(rest, Key, events, e => new TeamMatcher.Team2(e.League ?? "", e.Home!, e.Away!, at), TimeSpan.FromDays(1), sport.People))
+                {
+                    seen[b.MatchId] = e;
+                    _events[b.MatchId] = e.EventId;
+                }
+            }
             if (data?.HasNextPage != true) break;
         }
+        return seen;
     }
 
     /// <summary>„59:57 · Q3 4:36“ ili „1:0 · 47'“.</summary>
