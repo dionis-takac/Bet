@@ -7,7 +7,7 @@ namespace OddsWatcher.Services;
 /// <summary>
 /// Rezultat uživo i konačan ishod sa bet365 (PulseScore), samo za opklade na čekanju čiji meč LiveScore ne prati uživo
 /// (npr. rumunska košarka, stoni tenis). Meč se jednom traži među mečevima uživo tog sporta (/live-events?sport=, najviše 3 strane),
-/// zatim se čita samo on (/live-events/events/{id}) na PollEvery, a kad više nije u toku, jednom njegov rezultat (/results/events/{id}).
+/// zatim se čita samo on (/live-events/events/{id}) na PollEvery ili na dugme, a kad više nije u toku, jednom njegov rezultat (/results/events/{id}).
 /// Troši PulseScore pozive (bet365 1 u minutu), pa se preskače kad potrošnja ide iznad proseka za taj deo meseca; radi i u noćnoj pauzi.
 /// </summary>
 public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreService pulse, LiveScoresWorker liveScores, WatcherState state,
@@ -15,7 +15,7 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
 {
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
     /// <summary>Koliko često se čita jedan meč; na bet365 je 1 poziv u minutu za sve, pa više mečeva odjednom ide redom.</summary>
-    static readonly TimeSpan PollEvery = TimeSpan.FromMinutes(5);
+    static readonly TimeSpan PollEvery = TimeSpan.FromMinutes(10);
     /// <summary>Meč koji nije nađen među mečevima uživo traži se ponovo tek posle ovoliko (sport po sport).</summary>
     static readonly TimeSpan DiscoverEvery = TimeSpan.FromMinutes(10);
     static readonly TimeSpan MaxDuration = TimeSpan.FromHours(4);
@@ -39,20 +39,32 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
     public IReadOnlyDictionary<string, LiveView> Current => _views;
     Dictionary<string, LiveView> _views = [];
 
+    readonly SemaphoreSlim _wake = new(0, 1);
+    volatile bool _force;
+
+    /// <summary>Dugme „Osveži rezultate uživo“: odmah čita sve takve mečeve, bez čekanja PollEvery (troši po poziv za svaki).</summary>
+    public void RefreshNow()
+    {
+        _force = true;
+        if (_wake.CurrentCount == 0) _wake.Release();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await UpdateAsync(stoppingToken); }
+            var force = _force;
+            _force = false;
+            try { await UpdateAsync(force, stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning("bet365 rezultati: {Message}", ex.Message); }
 
-            try { await Task.Delay(Every, clock, stoppingToken); }
+            try { await _wake.WaitAsync(Every, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
     }
 
-    async Task UpdateAsync(CancellationToken ct)
+    async Task UpdateAsync(bool force, CancellationToken ct)
     {
         if (!pulse.IsConfigured) return;
         var now = clock.GetUtcNow().UtcDateTime;
@@ -74,7 +86,7 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
 
         foreach (var g in need.Where(v => !_events.ContainsKey(v.MatchId) && _tries.GetValueOrDefault(v.MatchId) < MaxDiscoverTries).GroupBy(v => Sport.Of(v.SportKey)))
         {
-            if (_discovered.TryGetValue(g.Key, out var at) && now - at < DiscoverEvery) continue;
+            if (!force && _discovered.TryGetValue(g.Key, out var at) && now - at < DiscoverEvery) continue;
             _discovered[g.Key] = now;
             foreach (var v in g) _tries[v.MatchId] = _tries.GetValueOrDefault(v.MatchId) + 1;
             await DiscoverAsync(g.Key, g.ToList(), s, ct);
@@ -87,7 +99,7 @@ public class Bet365LiveWorker(IDbContextFactory<AppDbContext> dbf, PulseScoreSer
                 views[v.MatchId] = new("u toku · nema rezultata uživo (ni na bet365)", false);
                 continue;
             }
-            if (_polled.TryGetValue(v.MatchId, out var last) && now - last < PollEvery) continue;
+            if (!force && _polled.TryGetValue(v.MatchId, out var last) && now - last < PollEvery) continue;
             _polled[v.MatchId] = now;
 
             var live = (await pulse.Bet365Async<One>($"/live-events/events/{id}", s, ct))?.Data;

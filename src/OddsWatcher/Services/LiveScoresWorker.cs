@@ -21,6 +21,14 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
     /// <summary>Prikaz po ID-u meča, za opklade na čekanju čiji je meč počeo.</summary>
     public IReadOnlyDictionary<string, LiveView> Current { get; private set; } = new Dictionary<string, LiveView>();
 
+    readonly SemaphoreSlim _wake = new(0, 1);
+
+    /// <summary>Dugme „Osveži rezultate uživo“: odmah, bez čekanja minuta.</summary>
+    public void RefreshNow()
+    {
+        if (_wake.CurrentCount == 0) _wake.Release();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -29,7 +37,7 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning("Rezultati uživo: {Message}", ex.Message); }
 
-            try { await Task.Delay(Every, clock, stoppingToken); }
+            try { await _wake.WaitAsync(Every, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
     }
