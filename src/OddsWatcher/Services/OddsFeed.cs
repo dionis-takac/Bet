@@ -8,6 +8,10 @@ namespace OddsWatcher.Services;
 /// <param name="Goals">0-2 i 3+ gola (fudbal, granica 2.5); null ako nije ponuđeno.</param>
 public record FeedMatch(string Id, Sport Sport, string League, string Home, string Away, DateTime KickoffUtc, decimal[]? Winner, decimal[]? Goals);
 
+/// <summary>Rezultat meča sa sajta kladionice: Final je rezultat za opkladu (po istom pravilu kao LiveScore) kad je meč završen, a Live trenutni dok traje.</summary>
+/// <param name="Start">Početak, UTC.</param>
+public record BookResult(string Book, Sport Sport, string League, string Home, string Away, DateTime Start, (int Home, int Away)? Final, string? Live, bool Postponed);
+
 /// <summary>Cloudflare je umesto podataka vratio proveru ili zabranu.</summary>
 public class FeedBlockedException(string feed, HttpStatusCode status, string reason) : Exception($"{feed}/Cloudflare: {(int)status} {reason}");
 
@@ -117,6 +121,9 @@ public abstract class OddsFeed(IConfiguration config, SettingsCache settings, Ti
     }
 
     protected abstract Task<List<FeedMatch>> DownloadAsync(Sport sport, CancellationToken ct);
+
+    /// <summary>Svi rezultati jednog dana (po beogradskom vremenu) sa sajta kladionice, jednim pozivom; BookResultsWorker.</summary>
+    public abstract Task<List<BookResult>> ResultsAsync(DateOnly day, CancellationToken ct);
 
     /// <summary>JSON iz odgovora; Cloudflare proveru vraća kao HTML (403/503 sa cf-mitigated), a odbijanje zbog broja zahteva kao 429.</summary>
     protected async Task<T> ReadJsonAsync<T>(HttpResponseMessage res, CancellationToken ct)

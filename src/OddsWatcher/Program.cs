@@ -30,6 +30,8 @@ builder.Services.AddHttpClient(nameof(ResultsService), c =>
 builder.Services.AddSingleton<ResultsService>();
 builder.Services.AddSingleton<LiveScoresWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveScoresWorker>());
+builder.Services.AddSingleton<BookResultsWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<BookResultsWorker>());
 builder.Services.AddSingleton<Bet365ResultsWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bet365ResultsWorker>());
 // Dodatne kladionice (MaxBet, Starbet): zaglavlja kao kad sajt zove svoj API iz Chrome-a, a kolačići (__cf_bm, sesija) se čuvaju

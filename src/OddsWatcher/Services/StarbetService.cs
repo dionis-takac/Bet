@@ -94,6 +94,45 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
         return list;
     }
 
+    /// <summary>Rezultat sa strane „Rezultati“ (/av1/Results/GetAllFlatSkr): KT konačan (fudbal 90 min), SET po delovima („19:27,26:16,…“),
+    /// HET/ETPT produžeci, SMK stanje (makedonski: „Крај“ kraj, „Одложен“ odložen, prazno nije počeo, ostalo u toku).</summary>
+    record ResultRow(string? T1, string? T2, string? LN, string? SP, DateTimeOffset P2, string? KT1, string? KT2, string? SET, bool? HET, int? ETPT1, int? ETPT2, string? SMK);
+
+    static readonly Dictionary<string, Sport> ResultSports = new()
+    {
+        ["Фудбал"] = Sport.Football, ["Кошарка"] = Sport.Basketball, ["Тенис"] = Sport.Tennis, ["Хокеј"] = Sport.Hockey, ["Пинг Понг"] = Sport.TableTennis,
+    };
+
+    /// <summary>
+    /// Svi rezultati dana jednim pozivom, i uživo. Za opkladu: fudbal KT (90 min), košarka zbir delova sa produžecima,
+    /// hokej zbir prve tri trećine (60 min), tenis i stoni tenis KT (setovi).
+    /// </summary>
+    public override async Task<List<BookResult>> ResultsAsync(DateOnly day, CancellationToken ct)
+    {
+        await SessionAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"av1/Results/GetAllFlatSkr?DatumParovi={day:MM/dd/yyyy}");
+        req.Headers.Add("X-Requested-With", "XMLHttpRequest");
+        using var res = await Http.SendAsync(req, ct);
+        var rows = await ReadJsonAsync<List<ResultRow>>(res, ct);
+        var list = new List<BookResult>();
+        foreach (var r in rows)
+        {
+            if (r.T1 is null || r.T2 is null || r.SP is null || !ResultSports.TryGetValue(r.SP, out var sport)) continue;
+            var postponed = r.SMK == "Одложен";
+            var done = r.SMK == "Крај";
+            var parts = (r.SET ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':')).Where(x => x.Length == 2 && int.TryParse(x[0], out _) && int.TryParse(x[1], out _))
+                .Select(x => (H: int.Parse(x[0]), A: int.Parse(x[1]))).ToList();
+            (int, int)? kt = int.TryParse(r.KT1, out var k1) && int.TryParse(r.KT2, out var k2) ? (k1, k2) : null;
+            (int, int)? final = !done ? null
+                : sport == Sport.Hockey ? parts.Count >= 3 ? (parts.Take(3).Sum(x => x.H), parts.Take(3).Sum(x => x.A)) : null
+                : sport == Sport.Basketball ? parts.Count >= 4 ? (parts.Sum(x => x.H) + (r.HET == true && parts.Count == 4 ? r.ETPT1 ?? 0 : 0), parts.Sum(x => x.A) + (r.HET == true && parts.Count == 4 ? r.ETPT2 ?? 0 : 0)) : kt
+                : kt;
+            var live = !done && !postponed && r.SMK is { Length: > 0 } && kt is { } c ? $"{c.Item1}:{c.Item2}" : null;
+            list.Add(new(Name, sport, r.LN ?? "", r.T1, r.T2, r.P2.UtcDateTime, final, live, postponed));
+        }
+        return list;
+    }
+
     /// <summary>Pobednik košarke sa produžecima iz svih igara meča; ostali sportovi već imaju sve iz zbirne ponude.</summary>
     public override async Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct)
     {

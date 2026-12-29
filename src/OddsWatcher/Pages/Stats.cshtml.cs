@@ -7,7 +7,7 @@ using OddsWatcher.Services;
 
 namespace OddsWatcher.Pages;
 
-public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker live, Bet365ResultsWorker bet365) : PageModel
+public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker live, Bet365ResultsWorker bet365, BookResultsWorker books) : PageModel
 {
     public const int MinSample = 200;
 
@@ -174,17 +174,18 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
 
     /// <summary>Ručno upisan ishod; Pending vraća opkladu na automatsko obračunavanje. Kad automatski rezultat stigne (do 7 dana posle meča), on zamenjuje ručni.</summary>
     /// <summary>Šta piše uz opkladu na čekanju čiji je meč počeo (npr. „uživo 2:1 · 74'“); null ako meč nije počeo.</summary>
-    public LiveView? Live(string matchId) => live.Current.GetValueOrDefault(matchId);
+    public LiveView? Live(string matchId) => live.Current.GetValueOrDefault(matchId) is { Live: true } l ? l : books.Current.GetValueOrDefault(matchId) ?? live.Current.GetValueOrDefault(matchId);
 
     /// <summary>Isto za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
-    public IActionResult OnGetLive() => new JsonResult(live.Current.ToDictionary(x => x.Key, x => new { text = x.Value.Text, live = x.Value.Live }));
+    public IActionResult OnGetLive() => new JsonResult(live.Current.Keys.Union(books.Current.Keys).ToDictionary(id => id, id => Live(id) is { } x ? new { text = x.Text, live = x.Live } : null));
 
-    /// <summary>Dugme „Osveži rezultate uživo“: LiveScore (besplatno) i proverava bet365 rezultate stonog tenisa (po poziv za svaki završen meč).</summary>
+    /// <summary>Dugme „Osveži rezultate“: LiveScore odmah, MaxBet i Starbet rezultati (samo na ovo dugme) i bet365 rezultati stonog tenisa.</summary>
     public IActionResult OnPostRefreshLive()
     {
         live.RefreshNow();
         bet365.RefreshNow();
-        TempData["Msg"] = "Rezultati uživo se osvežavaju; strana ih prikaže za minut.";
+        books.RefreshNow();
+        TempData["Msg"] = "Rezultati se preuzimaju (LiveScore, MaxBet, Starbet); strana ih prikaže za minut.";
         return Redirect(Request.Headers.Referer.ToString() is { Length: > 0 } back ? back : "/Stats");
     }
 

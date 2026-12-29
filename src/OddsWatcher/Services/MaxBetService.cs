@@ -28,6 +28,35 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
     static readonly int[] GoalCodes = [22, 24];    // ug 0-2, ug 3+
 
     record ApiMatch(long Id, string? Home, string? Away, long KickOffTime, bool Blocked, string? LeagueName, Dictionary<string, decimal>? Odds);
+    /// <summary>Rezultat po delu igre (hs domaćin, as gost; -1/-2 = nema), p stanje („END“ završen, „DELAYED“ odložen).</summary>
+    record MatchResult([property: JsonPropertyName("p")] string? Phase, [property: JsonPropertyName("hs")] Dictionary<string, int>? Home, [property: JsonPropertyName("as")] Dictionary<string, int>? Away);
+    record ResultMatch(string? Home, string? Away, long KickOffTime, string? Sport, string? LeagueName, MatchResult? MatchResult);
+    record Results(Dictionary<string, List<ResultMatch>>? ResultsMap);
+
+    /// <summary>
+    /// /restapi/results/sr/day/dd.MM.yyyy. — svi rezultati dana. Za opkladu: fudbal FULLTIME (90 min), košarka OVERTIME (sa produžecima),
+    /// hokej END_OF_THIRD_PERIOD (60 min), tenis i stoni tenis FULLTIME_SETS. Rezultat uživo se odavde ne uzima (polja tokom meča nisu jasna).
+    /// </summary>
+    public override async Task<List<BookResult>> ResultsAsync(DateOnly day, CancellationToken ct)
+    {
+        using var res = await httpFactory.CreateClient(nameof(MaxBetService)).GetAsync($"results/sr/day/{day:dd.MM.yyyy}.", ct);
+        var data = await ReadJsonAsync<Results>(res, ct);
+        var codes = Codes.ToDictionary(x => x.Value, x => x.Key);
+        var list = new List<BookResult>();
+        foreach (var (code, matches) in data.ResultsMap ?? [])
+        {
+            if (!codes.TryGetValue(code, out var sport)) continue;
+            var key = sport == Sport.Football ? "FULLTIME" : sport == Sport.Basketball ? "OVERTIME" : sport == Sport.Hockey ? "END_OF_THIRD_PERIOD" : "FULLTIME_SETS";
+            foreach (var m in matches)
+            {
+                if (m.Home is null || m.Away is null || m.MatchResult is not { } r) continue;
+                int h = r.Home?.GetValueOrDefault(key, -1) ?? -1, a = r.Away?.GetValueOrDefault(key, -1) ?? -1;
+                (int, int)? final = r.Phase == "END" && h >= 0 && a >= 0 ? (h, a) : null;
+                list.Add(new(Name, sport, m.LeagueName ?? "", m.Home, m.Away, DateTimeOffset.FromUnixTimeMilliseconds(m.KickOffTime).UtcDateTime, final, null, r.Phase == "DELAYED"));
+            }
+        }
+        return list;
+    }
     record Offer([property: JsonPropertyName("esMatches")] List<ApiMatch>? Matches);
 
     protected override async Task<List<FeedMatch>> DownloadAsync(Sport sport, CancellationToken ct)
