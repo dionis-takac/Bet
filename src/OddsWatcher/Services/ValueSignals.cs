@@ -59,7 +59,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var oldest = fetched.Values.Min();
         var rows = await (from o in db.OddsCurrent
                           join m in db.Matches on o.MatchId equals m.Id
-                          where (o.Bookmaker == PulseScoreService.SharpKey || PulseScoreService.DomesticKeys.Contains(o.Bookmaker))
+                          where (PulseScoreService.SharpKeys.Contains(o.Bookmaker) || PulseScoreService.DomesticKeys.Contains(o.Bookmaker))
                                 && o.LastSeenUtc >= oldest && m.CommenceTimeUtc > now
                           select new { o, m }).ToListAsync(ct);
 
@@ -71,7 +71,9 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         {
             var m = g.First().m;
             if (!fetched.TryGetValue(Sport.Of(m.SportKey), out var at)) continue;
-            var sharp = g.Where(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == PulseScoreService.SharpKey).Select(x => x.o).ToList();
+            // Osnova je Pinnacle, a za sportove koje on nema (stoni tenis) bet365.
+            var sharpBook = Sport.Of(m.SportKey).SharpBook;
+            var sharp = g.Where(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == sharpBook).Select(x => x.o).ToList();
             foreach (var o in sharp.Where(o => o.Price <= s.MaxOddsToTrack))
             {
                 if (FairPrice(sharp, o.Selection, o.Market) is not decimal fair) continue;

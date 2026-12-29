@@ -21,13 +21,16 @@ public record PsPage(int Total, bool HasNextPage, List<PsEvent>? Events);
 public class MonthlyLimitException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Kvote sa PulseScore-a: PS3838 (isto što i Pinnacle) i Mozzart; uz njih se upisuje i poslednja ponuda dodatnih kladionica (OddsFeed: MaxBet, Starbet).
+/// Kvote sa PulseScore-a: PS3838 (isto što i Pinnacle), a za stoni tenis bet365, i Mozzart; uz njih se upisuje i poslednja ponuda dodatnih kladionica (OddsFeed: MaxBet, Starbet).
 /// Jedan poziv = jedna kladionica i 30 mečeva iz svih liga, poređanih po početku, pa se uzima samo ono što počinje uskoro.
 /// </summary>
 public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientFactory httpFactory, IOptionsMonitor<PulseScoreOptions> options,
     IEnumerable<OddsFeed> feeds, TimeProvider clock, ILogger<PulseScoreService> log)
 {
     public const string SharpKey = "ps3838";
+    /// <summary>Osnova za sportove koje PS3838 nema (stoni tenis).</summary>
+    public const string Bet365Key = "bet365";
+    public static readonly string[] SharpKeys = [SharpKey, Bet365Key];
     public const string MozzartKey = "mozzart.ps";
     public const string MaxBetKey = "maxbet";
     public const string StarbetKey = "starbet";
@@ -82,7 +85,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     public string? LastError => _states.Where(x => x.Value.Error is not null).Select(x => $"{x.Key.Name}: {x.Value.Error}").FirstOrDefault();
 
     static bool Enabled(Sport sport, AppSettings s) =>
-        sport == Sport.Football ? s.Track1X2 || s.TrackGoals : sport == Sport.Basketball ? s.TrackBasketball : sport == Sport.Hockey ? s.TrackHockey : s.TrackTennis;
+        sport == Sport.Football ? s.Track1X2 || s.TrackGoals : sport == Sport.Basketball ? s.TrackBasketball : sport == Sport.Hockey ? s.TrackHockey : sport == Sport.TableTennis ? s.TrackTableTennis : s.TrackTennis;
 
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -112,6 +115,13 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         var firstWide = s.EarlyStats && state.NextWideUtc == default; // tek uključeno
         if (Now < (state.Active ? state.NextDueUtc : state.RetryUtc) && !(state.Active && firstWide)) return "";
 
+        if (sport.SaveCalls && await OverBudgetAsync(db, s, ct))
+        {
+            state.Active = false;
+            state.RetryUtc = Now + SaveCallsRetry;
+            return $"{sport.Name}: preskočeno, potrošnja je iznad proseka za ovaj deo meseca (pozivi se čuvaju za Mozzart)";
+        }
+
         var window = TimeSpan.FromHours(s.AlertWindowHours);
         var early = TimeSpan.FromHours(Math.Max(s.EarlyWindowHours, s.AlertWindowHours));
         var wide = s.EarlyStats && Now >= state.NextWideUtc;
@@ -119,8 +129,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         {
             var started = Now;
             var until = started + (wide ? early : window);
-            var sharp = new Listing(SharpKey, sport.MaxPages);
-            var mozzart = new Listing("mozzart", sport.MaxPages);
+            var sharp = new Listing(sport.SharpBook, sport.MaxPages);
+            var mozzart = new Listing("mozzart", sport.Mozzart ? sport.MaxPages : 0);
             var extra = new List<(OddsFeed Feed, List<FeedMatch> Matches)>();
             foreach (var feed in feeds) extra.Add((feed, await feed.FreshOrFetchAsync(sport, FeedMaxAge, ct)));
             var pairs = new List<Found>();
@@ -179,7 +189,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         public string Book => book;
         public List<PsEvent> Events { get; private set; } = [];
         public int Calls { get; private set; }
-        public DateTime CoveredUntil { get; private set; } = DateTime.MinValue;
+        /// <summary>Bez ijedne strane (kladionica se za ovaj sport ne preuzima) ne ograničava ništa.</summary>
+        public DateTime CoveredUntil { get; private set; } = maxPages == 0 ? DateTime.MaxValue : DateTime.MinValue;
 
         public void Add(PsPage r)
         {
@@ -192,8 +203,21 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         public bool NeedsMore(DateTime until) => CoveredUntil <= until && Calls < maxPages;
     }
 
+    /// <summary>bet365 je na PulseScore-u pod /api/v3/bet365, ostale kladionice pod /api/{kladionica}.</summary>
+    static string BookPath(string book) => book == Bet365Key ? "v3/bet365" : book;
+
+    /// <summary>Stoni tenis se preskače kad je potrošeno više od proseka za protekli deo meseca (uz 5% rezerve).</summary>
+    async Task<bool> OverBudgetAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    {
+        var now = Now;
+        var start = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var part = (now - start) / (start.AddMonths(1) - start);
+        return await CallsThisMonthAsync(db, ct) >= s.PulseMonthlyCalls * part * 0.95;
+    }
+    static readonly TimeSpan SaveCallsRetry = TimeSpan.FromMinutes(30);
+
     async Task FetchPageAsync(Listing x, Sport sport, AppSettings s, CancellationToken ct) =>
-        x.Add(await GetAsync<PsPage>(x.Book, $"/api/{x.Book}/{sport.Path}/events?page={x.Calls + 1}&limit={PageSize}", s, ct)
+        x.Add(await GetAsync<PsPage>(x.Book, $"/api/{BookPath(x.Book)}/{sport.Path}/events?page={x.Calls + 1}&limit={PageSize}", s, ct)
             ?? throw new InvalidDataException("prazan odgovor"));
 
     async Task<T?> GetAsync<T>(string book, string path, AppSettings s, CancellationToken ct) where T : class
@@ -276,15 +300,16 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         var changes = 0;
         foreach (var (sharp, mozzart, extra) in usable)
         {
-            var id = Prefix + sharp.EventId;
+            // Mečevi sa bet365 osnovom imaju svoj prostor ID-ova, da se ne poklope sa PS3838.
+            var id = Prefix + (sport.SharpBook == SharpKey ? "" : sport.SharpBook + "-") + sharp.EventId;
             var m = await db.Matches.FindAsync([id], ct);
             if (m is null)
                 db.Matches.Add(m = new Match { Id = id, SportKey = await LeagueKeyAsync(db, titles, sport, sharp.League, ct), HomeTeam = sharp.Home, AwayTeam = sharp.Away });
             m.CommenceTimeUtc = sharp.StartTime.ToUniversalTime();
             m.LastSeenUtc = now;
 
-            var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == SharpKey || DomesticKeys.Contains(o.Bookmaker))).ToListAsync(ct);
-            changes += Store(db, existing, m.Id, SharpKey, Prices(sport, sharp, s, now), now);
+            var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == sport.SharpBook || DomesticKeys.Contains(o.Bookmaker))).ToListAsync(ct);
+            changes += Store(db, existing, m.Id, sport.SharpBook, Prices(sport, sharp, s, now), now);
             if (mozzart is not null) changes += Store(db, existing, m.Id, MozzartKey, Prices(sport, mozzart, s, now), now);
             // Ponuda dodatnih kladionica je iz poslednjeg preuzimanja (najviše FeedMaxAge stara) i važi kao viđena sada, zajedno sa Pinnacle kvotom.
             foreach (var (feed, x) in extra) changes += Store(db, existing, m.Id, feed.Key, OddsFeed.Prices(sport, x, s), now);

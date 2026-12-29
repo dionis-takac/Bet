@@ -16,7 +16,7 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
     /// <summary>Oznake sportova na MaxBet-u.</summary>
     static readonly Dictionary<Sport, string> Codes = new()
     {
-        [Sport.Football] = "S", [Sport.Basketball] = "B", [Sport.Tennis] = "T", [Sport.Hockey] = "H",
+        [Sport.Football] = "S", [Sport.Basketball] = "B", [Sport.Tennis] = "T", [Sport.Hockey] = "H", [Sport.TableTennis] = "TT",
     };
     public override IReadOnlyCollection<Sport> Sports => Codes.Keys;
 

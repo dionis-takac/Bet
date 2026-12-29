@@ -147,9 +147,9 @@ else
                         <div class="oc">
                             @if (r.Sharp.TryGetValue(key, out var p))
                             {
-                                <div class="oc-row oc-pin hint" title="Pinnacle&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)"><span class="oc-l">Pin</span><span class="oc-v">@p.Price.ToString("0.00")</span></div>
+                                <div class="oc-row oc-pin hint" title="@r.Sport.SharpName&#10;Prva preuzeta: @p.OpeningPrice.ToString("0.00") (@Local(p.OpeningUtc))&#10;Poslednja provera: @Local(p.LastSeenUtc)"><span class="oc-l">@r.Sport.SharpLabel</span><span class="oc-v">@p.Price.ToString("0.00")</span></div>
                             }
-                            else { <div class="oc-row oc-pin"><span class="oc-l">Pin</span><span class="oc-v text-muted">–</span></div> }
+                            else { <div class="oc-row oc-pin"><span class="oc-l">@r.Sport.SharpLabel</span><span class="oc-v text-muted">–</span></div> }
                             @foreach (var book in PulseScoreService.DomesticKeys)
                             {
                                 var (label, _, color) = PulseScoreService.BookLabel(book);

@@ -110,7 +110,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
 
         foreach (var m in matches)
             Rows.Add(new Row(m, leagues.GetValueOrDefault(m.SportKey, m.SportKey), TimeHelper.ToLocal(m.CommenceTimeUtc, Tz),
-                odds[(m.Id, PulseScoreService.SharpKey)].ToDictionary(o => o.Market + o.Selection),
+                odds[(m.Id, Sport.Of(m.SportKey).SharpBook)].ToDictionary(o => o.Market + o.Selection),
                 odds[(m.Id, PulseScoreService.MozzartKey)].ToDictionary(o => o.Market + o.Selection),
                 BestDomestic(PulseScoreService.DomesticKeys.SelectMany(k => odds[(m.Id, k)])),
                 PulseScoreService.DomesticKeys.ToDictionary(k => k, k => odds[(m.Id, k)].ToDictionary(o => o.Market + o.Selection))));

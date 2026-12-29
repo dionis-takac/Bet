@@ -64,7 +64,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Do početka meča stalno prepisuje poslednju Pinnacle kvotu, pa na kraju ostaje završna.</summary>
+    /// <summary>Do početka meča stalno prepisuje poslednju kvotu osnove (Pinnacle, a za stoni tenis bet365), pa na kraju ostaje završna.</summary>
     async Task UpdateClosingAsync(AppDbContext db, CancellationToken ct)
     {
         var now = Now;
@@ -76,8 +76,9 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         foreach (var x in open)
         {
             x.v.CommenceTimeUtc = x.m.CommenceTimeUtc;
+            var book = Sport.Of(x.v.SportKey).SharpBook;
             var market = await db.OddsCurrent.Where(o => o.MatchId == x.v.MatchId && o.Market == x.v.Market
-                                                         && o.Bookmaker == PulseScoreService.SharpKey && o.LastSeenUtc >= fresh).ToListAsync(ct);
+                                                         && o.Bookmaker == book && o.LastSeenUtc >= fresh).ToListAsync(ct);
             if (market.FirstOrDefault(o => o.Selection == x.v.Selection) is not { } o) continue;
             x.v.ClosingSharp = o.Price;
             x.v.ClosingFair = ValueSignals.FairPrice(market, x.v.Selection, x.v.Market);
@@ -98,6 +99,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         var count = 0;
         foreach (var g in due.GroupBy(v => (Sport: Sport.Of(v.SportKey), Day: DateOnly.FromDateTime(v.CommenceTimeUtc))))
         {
+            if (!g.Key.Sport.HasResults) continue; // LiveScore ga nema (stoni tenis): samo ručni upis
             if (_nextSettle.TryGetValue(g.Key, out var next) && now < next) continue;
             _nextSettle[g.Key] = now + (g.Any(v => v.Result == BetResult.Pending) ? SettleRetry : RecheckRetry);
 

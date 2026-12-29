@@ -44,6 +44,11 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
         var view = new Dictionary<string, LiveView>();
         foreach (var g in bets.GroupBy(v => (Sport: Sport.Of(v.SportKey), Day: DateOnly.FromDateTime(v.CommenceTimeUtc))))
         {
+            if (!g.Key.Sport.HasResults)
+            {
+                foreach (var v in g) view[v.MatchId] = new("u toku · LiveScore nema ovaj sport, ishod upiši ručno", false);
+                continue;
+            }
             Dictionary<string, MatchState> states;
             // Greška jednog sporta ne briše ostale; njegovi mečevi samo ovaj put nemaju stanje.
             try { states = await results.StatesAsync(g.Key.Sport, g.Key.Day, g, Every - TimeSpan.FromSeconds(5), ct); }
