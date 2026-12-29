@@ -47,7 +47,7 @@ else if (Model.Pulse.LastError is string err)
 }
 <div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-2 gap-md-4">
     <div><span class="dot" style="background: @dot"></span> <b>@status</b></div>
-    <div class="small text-muted">Provereno: @Local(Model.State.LastCycleUtc)</div>
+    <div class="small text-muted" title="Poslednje stvarno preuzimanje kvota (PulseScore, MaxBet ili Starbet); u noćnoj pauzi se ne menja">Provereno: @Local(Model.LastFetchUtc)</div>
     <div class="small text-muted">Pozivi ovog meseca: @Model.PulseCalls / @Model.S.PulseMonthlyCalls</div>
     <form method="post" class="d-flex gap-2 ms-md-auto">
         <button asp-page-handler="RunNow" class="btn btn-sm btn-primary">Proveri sada</button>

@@ -78,6 +78,8 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     public WatcherState State => state;
     public PulseScoreService Pulse => pulse;
     public IEnumerable<OddsFeed> Feeds => feeds;
+    /// <summary>Poslednje stvarno preuzimanje kvota (PulseScore strana, MaxBet ili Starbet), a ne svaki ciklus: u noćnoj pauzi ciklus radi bez poziva.</summary>
+    public DateTime? LastFetchUtc => feeds.Select(f => f.LastSuccessUtc).Append(state.LastUpdateUtc).Max();
     public int PulseCalls { get; private set; }
     public List<Row> Rows { get; } = [];
     public bool TelegramOk => telegram.IsConfigured;
