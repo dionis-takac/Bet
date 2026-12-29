@@ -61,6 +61,8 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
     /// <summary>Dodatne kladionice se preuzimaju na 5 min; starija ponuda znači da preuzimanje ne radi, pa se ne koristi.</summary>
     static readonly TimeSpan FeedMaxAge = TimeSpan.FromMinutes(12);
+    /// <summary>„Proveri sada“ uzima ponudu dodatnih kladionica staru najviše minut.</summary>
+    static readonly TimeSpan ManualMaxAge = TimeSpan.FromMinutes(1);
     /// <summary>Koliko često se uzimaju i mečevi za rano praćenje; ređe, jer to troši dodatne strane.</summary>
     static readonly TimeSpan WideInterval = TimeSpan.FromMinutes(14);
     static readonly TimeSpan MaxIdle = TimeSpan.FromHours(3);
@@ -98,22 +100,23 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     }
 
     /// <param name="onPage">Poziva se posle svake upisane strane, sa vremenom od kog su kvote sveže.</param>
-    public async Task<string> RefreshAsync(AppDbContext db, AppSettings s, Func<Sport, DateTime, Task> onPage, CancellationToken ct)
+    /// <param name="now">„Proveri sada“: svaki uključen sport se preuzima odmah, a dodatne kladionice (MaxBet, Starbet) i van radnog vremena.</param>
+    public async Task<string> RefreshAsync(AppDbContext db, AppSettings s, Func<Sport, DateTime, Task> onPage, CancellationToken ct, bool now = false)
     {
         var notes = new List<string>();
         foreach (var sport in Sport.All)
         {
             if (!Enabled(sport, s)) { _states[sport] = new(); continue; }
-            notes.Add(await RefreshAsync(db, sport, _states[sport], s, onPage, ct));
+            notes.Add(await RefreshAsync(db, sport, _states[sport], s, onPage, now, ct));
         }
         return string.Join(" | ", notes.Where(n => n != ""));
     }
 
-    async Task<string> RefreshAsync(AppDbContext db, Sport sport, SportState state, AppSettings s, Func<Sport, DateTime, Task> onPage, CancellationToken ct)
+    async Task<string> RefreshAsync(AppDbContext db, Sport sport, SportState state, AppSettings s, Func<Sport, DateTime, Task> onPage, bool force, CancellationToken ct)
     {
         if (!s.EarlyStats) state.NextWideUtc = default;
         var firstWide = s.EarlyStats && state.NextWideUtc == default; // tek uključeno
-        if (Now < (state.Active ? state.NextDueUtc : state.RetryUtc) && !(state.Active && firstWide)) return "";
+        if (!force && Now < (state.Active ? state.NextDueUtc : state.RetryUtc) && !(state.Active && firstWide)) return "";
 
         if (sport.SaveCalls && await OverBudgetAsync(db, s, ct))
         {
@@ -132,7 +135,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             var sharp = new Listing(sport.SharpBook, sport.MaxPages);
             var mozzart = new Listing("mozzart", sport.Mozzart ? sport.MaxPages : 0);
             var extra = new List<(OddsFeed Feed, List<FeedMatch> Matches)>();
-            foreach (var feed in feeds) extra.Add((feed, await feed.FreshOrFetchAsync(sport, FeedMaxAge, ct)));
+            foreach (var feed in feeds) extra.Add((feed, await feed.FreshOrFetchAsync(sport, force ? ManualMaxAge : FeedMaxAge, ct, anyHour: force)));
             var pairs = new List<Found>();
             var stored = new HashSet<string>();
             var changes = 0;

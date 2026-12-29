@@ -35,7 +35,7 @@ public class WatcherEngine(
         if (!manual && TimeHelper.InHourRange(local.Hour, s.QuietFromHour, s.QuietToHour)) return "Noćna pauza, 0 poziva." + await SettleOnlyAsync(db, ct);
 
         alerts.SentInCycle = valueBets.FoundInCycle = 0;
-        var notes = new List<string> { await pulse.RefreshAsync(db, s, (sport, at) => CheckPageAsync(db, s, sport, at, ct), ct) };
+        var notes = new List<string> { await pulse.RefreshAsync(db, s, (sport, at) => CheckPageAsync(db, s, sport, at, ct), ct, now: manual) };
         try
         {
             await signals.UpdateAsync(db, s, ct);

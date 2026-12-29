@@ -75,10 +75,11 @@ public abstract class OddsFeed(IConfiguration config, TimeProvider clock)
     /// <summary>
     /// Kao Fresh, ali bez sveže ponude (npr. odmah posle pokretanja, pre prvog kruga OddsFeedWorker-a) je preuzima odmah,
     /// da Pinnacle preuzimanje ne prođe bez nje. Van radnog vremena, za vreme blokade i posle greške vraća prazno umesto da obori Pinnacle.
+    /// anyHour: „Proveri sada“ preuzima i van radnog vremena, jer ga pokreće korisnik.
     /// </summary>
-    public async Task<List<FeedMatch>> FreshOrFetchAsync(Sport sport, TimeSpan maxAge, CancellationToken ct)
+    public async Task<List<FeedMatch>> FreshOrFetchAsync(Sport sport, TimeSpan maxAge, CancellationToken ct, bool anyHour = false)
     {
-        if (!Enabled || !InHours || !Sports.Contains(sport)) return [];
+        if (!Enabled || !(InHours || anyHour) || !Sports.Contains(sport)) return [];
         if (_latest.TryGetValue(sport, out var c) && Now - c.FetchedUtc <= maxAge) return c.Matches;
         if (Now < BlockedUntilUtc) return [];
         await _fetchLock.WaitAsync(ct);
