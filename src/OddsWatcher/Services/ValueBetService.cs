@@ -35,6 +35,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     {
         await RecordAsync(db, ct);
         await UpdateClosingAsync(db, ct);
+        await FillPowerAsync(db, ct);
         await FillDelayedAsync(db, ct);
         var settled = await SettleAsync(db, ct);
         return FoundInCycle + settled == 0 ? "" : $"statistika: {FoundInCycle} novih, {settled} obračunato";
@@ -104,6 +105,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
             if (market.FirstOrDefault(o => o.Selection == x.v.Selection) is not { } o) continue;
             x.v.ClosingSharp = o.Price;
             x.v.ClosingFair = ValueSignals.FairPrice(market, x.v.Selection, x.v.Market);
+            x.v.ClosingFairPower = ValueSignals.PowerFair(market, x.v.Selection, x.v.Market);
             var dom = await db.OddsCurrent.FirstOrDefaultAsync(d => d.MatchId == x.v.MatchId && d.Market == x.v.Market && d.Selection == x.v.Selection
                                                                    && d.Bookmaker == x.v.DomesticBookmaker, ct);
             TrackAbove(x.v, o, dom, x.v.ClosingFair, x.v.AboveMinPct ?? minEv);
@@ -111,9 +113,33 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Power završna fer kvota za opklade zabeležene pre nego što je uvedena: iz istorije kvota (poslednja Pinnacle kvota svakog ishoda pre početka).
+    /// Po 300 u ciklusu; opklada bez istorije svih ishoda (stariji od 30 dana) ostaje bez nje.
+    /// </summary>
+    async Task FillPowerAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = Now;
+        var todo = await db.ValueBets.Where(v => v.ClosingFair != null && v.ClosingFairPower == null && v.CommenceTimeUtc < now && !_noPower.Contains(v.Id))
+            .OrderByDescending(v => v.CommenceTimeUtc).Take(300).ToListAsync(ct);
+        foreach (var v in todo)
+        {
+            var book = Sport.Of(v.SportKey).SharpBook;
+            var last = (await db.OddsSnapshots.Where(o => o.MatchId == v.MatchId && o.Market == v.Market && o.Bookmaker == book && o.CapturedUtc <= v.CommenceTimeUtc)
+                    .Select(o => new { o.Selection, o.Price, o.CapturedUtc }).ToListAsync(ct))
+                .GroupBy(o => o.Selection).Select(g => g.MaxBy(o => o.CapturedUtc)!).ToList();
+            var need = v.Market == WatcherEngine.Market1X2 ? 3 : 2;
+            var power = last.Count == need ? ValueSignals.PowerFair(last.Select(o => o.Price).ToList(), last.FindIndex(o => o.Selection == v.Selection)) : null;
+            if (power is null) _noPower.Add(v.Id); else v.ClosingFairPower = power;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+    readonly HashSet<long> _noPower = [];
+
     /// <summary>Samo obračun (rezultati su besplatni): i u noćnoj pauzi i kad je praćenje pauzirano.</summary>
     public async Task<int> SettleOnlyAsync(AppDbContext db, CancellationToken ct)
     {
+        await FillPowerAsync(db, ct);
         await FillDelayedAsync(db, ct);
         return await SettleAsync(db, ct);
     }
@@ -200,7 +226,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
 /// <param name="ClosingMarginPct">Isto za ClosingPct.</param>
 /// <param name="ExpectedPct">Prosečan plus iznad fer kvote u trenutku pronalaska, tj. očekivana zarada na uloženo.</param>
 public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, double RoiPct, double MarginPct, double? ClosingPct,
-    double? ClosingMarginPct = null, int ClosingCount = 0, double? ExpectedPct = null)
+    double? ClosingMarginPct = null, int ClosingCount = 0, double? ExpectedPct = null, double? ClosingPowerPct = null, double? ClosingPowerMarginPct = null)
 {
     public static BetStats From(IReadOnlyCollection<ValueBet> bets)
     {
@@ -208,14 +234,15 @@ public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, doub
         if (n == 0) return new(0, 0, 0, 0, 0, 0, null);
         var (mean, margin) = Interval(bets.Select(b => (double)b.Profit * 100).ToList());
         var (closing, closingMargin) = Interval(bets.Where(b => b.ClosingFair is > 1m).Select(b => (double)(b.DomesticPrice / b.ClosingFair!.Value - 1m) * 100).ToList());
+        var (power, powerMargin) = Interval(bets.Where(b => b.ClosingFairPower is > 1m).Select(b => (double)(b.DomesticPrice / b.ClosingFairPower!.Value - 1m) * 100).ToList());
         var ev = bets.Where(b => b.EvPct is not null).Select(b => (double)b.EvPct!.Value).ToList();
         return new(n, bets.Count(b => b.Result == BetResult.Won), bets.Average(b => b.DomesticPrice), bets.Sum(b => b.Profit),
-            mean ?? 0, margin ?? 0, closing, closingMargin, bets.Count(b => b.ClosingFair is > 1m), ev.Count > 0 ? ev.Average() : null);
+            mean ?? 0, margin ?? 0, closing, closingMargin, bets.Count(b => b.ClosingFair is > 1m), ev.Count > 0 ? ev.Average() : null, power, powerMargin);
     }
 
     /// <summary>Iste opklade kao da su odigrane po drugoj kvoti.</summary>
     public static BetStats FromAt(IEnumerable<(ValueBet Bet, decimal Price)> bets) =>
-        From(bets.Select(x => new ValueBet { DomesticPrice = x.Price, Result = x.Bet.Result, ClosingFair = x.Bet.ClosingFair, FairPrice = x.Bet.FairPrice }).ToList());
+        From(bets.Select(x => new ValueBet { DomesticPrice = x.Price, Result = x.Bet.Result, ClosingFair = x.Bet.ClosingFair, ClosingFairPower = x.Bet.ClosingFairPower, FairPrice = x.Bet.FairPrice }).ToList());
 
     /// <summary>Prosek i pola širine intervala od 95%.</summary>
     static (double? Mean, double? Margin) Interval(List<double> x)

@@ -152,6 +152,8 @@ public class ValueBet
     /// <summary>Poslednja Pinnacle kvota pre početka i ista bez marže.</summary>
     public decimal? ClosingSharp { get; set; }
     public decimal? ClosingFair { get; set; }
+    /// <summary>Ista završna kvota bez marže po power metodu: veći deo marže ide na autsajdera, pa je fer kvota za njega viša nego ravnomerno.</summary>
+    public decimal? ClosingFairPower { get; set; }
     public int? HomeScore { get; set; }
     public int? AwayScore { get; set; }
     public BetResult Result { get; set; }

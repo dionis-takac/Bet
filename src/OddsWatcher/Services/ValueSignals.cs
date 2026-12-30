@@ -110,4 +110,25 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var me = market.FirstOrDefault(m => m.Selection == selection);
         return me is null ? null : Math.Round(me.Price * market.Sum(m => 1m / m.Price), 3);
     }
+
+    /// <summary>
+    /// Fer kvota po power metodu: verovatnoće (1/kvota)^k, sa k tako da im je zbir 1. Veći deo marže ide na autsajdera,
+    /// što bolje odgovara stvarnim ishodima kod visokih kvota (pristrasnost prema autsajderima); samo za statistiku.
+    /// </summary>
+    public static decimal? PowerFair(IReadOnlyList<decimal> prices, int index)
+    {
+        if (prices.Count < 2 || prices.Any(p => p <= 1m) || index < 0 || index >= prices.Count) return null;
+        var q = prices.Select(p => 1.0 / (double)p).ToArray();
+        double lo = 0.5, hi = 3;
+        for (var i = 0; i < 60; i++)
+        {
+            var k = (lo + hi) / 2;
+            if (q.Sum(x => Math.Pow(x, k)) > 1) lo = k; else hi = k;
+        }
+        return Math.Round((decimal)(1 / Math.Pow(q[index], (lo + hi) / 2)), 3);
+    }
+
+    public static decimal? PowerFair(List<OddsCurrent> market, string selection, string marketKey) =>
+        market.Count < (marketKey == WatcherEngine.Market1X2 ? 3 : 2) ? null
+            : PowerFair(market.Select(m => m.Price).ToList(), market.FindIndex(m => m.Selection == selection));
 }

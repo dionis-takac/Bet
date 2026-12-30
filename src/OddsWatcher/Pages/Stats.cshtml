@@ -118,6 +118,11 @@ else
             <div class="v @Color(t.ClosingPct ?? 0)">@(t.ClosingPct is double c ? Pct(c) : "–")</div>
             <div class="n">@(t.ClosingMarginPct is double ccm ? $"Moguće odstupanje: ±{ccm:0.0}% · " : "")Prema poslednjoj Pinnacle kvoti bez marže.</div>
         </div>
+        <div class="kpi" title="Ista mera, ali marža se skida po power metodu: veći deo ide na autsajdera, pa je fer kvota za njega viša. Kod visokih kvota je stroža i obično bliža stvarnim ishodima.">
+            <div class="k">Prednost prema završnoj (power)</div>
+            <div class="v @Color(t.ClosingPowerPct ?? 0)">@(t.ClosingPowerPct is double pc ? Pct(pc) : "–")</div>
+            <div class="n">@(t.ClosingPowerMarginPct is double pcm ? $"Moguće odstupanje: ±{pcm:0.0}% · " : "")Marža se skida više sa autsajdera; strože kod visokih kvota.</div>
+        </div>
         <div class="kpi minor">
             <div class="k">Očekivano po fer kvoti</div>
             <div class="v @Color(t.ExpectedPct ?? 0)">@(t.ExpectedPct is double ex ? Pct(ex) : "–")</div>
