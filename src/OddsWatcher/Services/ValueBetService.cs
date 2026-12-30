@@ -230,3 +230,32 @@ public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, doub
     public int? NeededFor(double mean, double margin) =>
         mean == 0 || Count < 2 ? null : (int)Math.Ceiling(Count * Math.Pow(margin / mean, 2));
 }
+
+/// <summary>Predlog uloga prema kvoti: što je kvota veća, to je ulog manji, da duge serije gubitaka manje pogode budžet. Ulog 1 je 1% budžeta.</summary>
+public static class StakePlan
+{
+    public static readonly (decimal MaxOdds, decimal Stake, string Label)[] Steps = [(2.5m, 1m, "do 2.50"), (5m, 0.5m, "2.51–5.00"), (decimal.MaxValue, 0.25m, "preko 5.00")];
+    public static decimal For(decimal odds) => Steps.First(s => odds <= s.MaxOdds).Stake;
+}
+
+/// <summary>Zarada sa različitim ulozima; Drawdown je najveći pad zarade od dotadašnjeg vrha. Uz jednake uloge isto kao BetStats.</summary>
+public record StakeResult(int Count, decimal Staked, decimal Profit, double RoiPct, double MarginPct, decimal Drawdown)
+{
+    public static StakeResult From(IEnumerable<ValueBet> bets, Func<ValueBet, decimal> stake)
+    {
+        var x = bets.OrderBy(b => b.CommenceTimeUtc).ThenBy(b => b.Id).Select(b => (W: stake(b), b.Profit)).ToList();
+        if (x.Count == 0) return new(0, 0, 0, 0, 0, 0);
+        var (staked, profit) = (x.Sum(b => b.W), x.Sum(b => b.W * b.Profit));
+        var roi = (double)(profit / staked);
+        var n = x.Count;
+        var margin = n < 2 ? 0 : 1.96 * Math.Sqrt(n / (n - 1.0) * x.Sum(b => Math.Pow((double)b.W * ((double)b.Profit - roi), 2))) / (double)staked;
+        decimal sum = 0, peak = 0, down = 0;
+        foreach (var b in x)
+        {
+            sum += b.W * b.Profit;
+            peak = Math.Max(peak, sum);
+            down = Math.Max(down, peak - sum);
+        }
+        return new(n, staked, profit, roi * 100, margin * 100, down);
+    }
+}

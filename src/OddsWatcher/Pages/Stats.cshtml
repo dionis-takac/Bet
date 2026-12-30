@@ -177,6 +177,38 @@ else
     </div>
     </details>
 
+    <details class="fold">
+    <summary>Ulog prema kvoti</summary>
+    <div class="small text-muted mb-2">Predlog: na veće kvote manji ulog, jer su tu serije gubitaka duže. Tvoj ulog od @Model.Ulog.ToString("#,0") se računa kao 1% budžeta, dakle budžet je @((Model.Ulog * 100).ToString("#,0")); menja se u polju „Ulog“ iznad.
+        Cilj su manje oscilacije, a ne veća zarada: koje kvote donose više još se ne zna.</div>
+    <div class="row g-3">
+    <div class="col-lg-5"><div class="panel">
+    <table class="table table-sm">
+        <thead><tr><th>Kvota</th><th class="text-end">Predlog uloga</th><th class="text-end">Od budžeta</th><th class="text-end">Opklada</th><th class="text-end">Zarada</th></tr></thead>
+        <tbody>
+        @foreach (var (label, stake, r) in Model.StakeSteps)
+        {
+            <tr><td>@label</td><td class="odds text-end"><b>@((stake * Model.Ulog).ToString("#,0"))</b></td><td class="odds text-end">@stake.ToString("0.##")%</td>
+                <td class="odds text-end">@r.Count</td><td class="odds text-end @Color((double)r.Profit)">@Money(r.Profit)</td></tr>
+        }
+        </tbody>
+    </table>
+    </div></div>
+    <div class="col-lg-7"><div class="panel">
+    <table class="table table-sm">
+        <thead><tr><th>Način</th><th class="text-end">Ukupno uloženo</th><th class="text-end">Zarada</th><th class="text-end">Na uloženo</th><th class="text-end" title="Koliko je zarada najviše pala od svog najvišeg nivoa">Najveći pad</th></tr></thead>
+        <tbody>
+        @foreach (var (label, r) in new[] { ("Isti ulog na sve", Model.FlatStake), ("Ulog prema kvoti", Model.PlanStake) })
+        {
+            <tr><td>@label</td><td class="odds text-end">@((r.Staked * Model.Ulog).ToString("#,0"))</td><td class="odds text-end @Color((double)r.Profit)">@Money(r.Profit)</td>
+                <td class="odds text-end @Color(r.RoiPct)">@Pct(r.RoiPct) <span class="text-muted small">±@r.MarginPct.ToString("0")</span></td><td class="odds text-end">@Money(-r.Drawdown)</td></tr>
+        }
+        </tbody>
+    </table>
+    </div></div>
+    </div>
+    </details>
+
     @if (Model.Delayed.Count > 0)
     {
     <details class="fold">
@@ -274,6 +306,20 @@ else
         <button class="btn btn-sm btn-outline-secondary" title="Preuzmi rezultate odmah: LiveScore, a MaxBet i Starbet samo na ovo dugme (po jedan poziv po kladionici za svaki dan sa opkladom bez rezultata, kroz tunel). Za stoni tenis i bet365 (po jedan PulseScore poziv za svaki meč koji je počeo pre bar 45 min).">Osveži rezultate</button>
     </form>
 </div>
+@if (Model.Table.Count > 0)
+{
+    var sum = Model.TableTotal;
+    <div class="status mb-3" id="zbir">
+        <span>Zarada <b class="@Color((double)sum.Profit)">@Money(sum.Profit)</b></span>
+        <span>Na uloženo <b class="@Color(sum.RoiPct)">@(sum.Count > 0 ? Pct(sum.RoiPct) : "–")</b>@if (sum.Count > 1) { <span class="text-muted small" title="Moguće odstupanje"> ±@sum.MarginPct.ToString("0")%</span> }</span>
+        <span>Dobijeno <b>@sum.Won / @sum.Count</b>@if (sum.Count > 0) { <span class="text-muted small"> (@((100.0 * sum.Won / sum.Count).ToString("0"))%)</span> }</span>
+        <span>Prosečna kvota <b>@(sum.Count > 0 ? sum.AvgOdds.ToString("0.00") : "–")</b></span>
+        <span>Prema završnoj <b class="@Color(sum.ClosingPct ?? 0)">@(sum.ClosingPct is double sc ? Pct(sc) : "–")</b></span>
+        <span>Uloženo <b>@((sum.Count * Model.Ulog).ToString("#,0"))</b></span>
+        @if (Model.TablePending > 0) { <span>Na čekanju <b>@Model.TablePending</b></span> }
+        @if (active.Any(a => a.TableOnly)) { <span class="small text-muted">Uključen je filter po nečemu što se zna tek posle pronalaska (trajanje, završna kvota ili rezultat), pa ova zarada nije ono što bi se unapred moglo postići.</span> }
+    </div>
+}
 <div class="panel">
 <table class="table table-hover stack bets">
     <thead>
@@ -309,17 +355,17 @@ else
                     <option value="">Sve</option>
                     @foreach (var min in new[] { 5, 10, 15, 20, 30, 45, 60 }) { <option value="@min" selected="@(Model.TrajeOd == min)">bar @min min</option> }
                 </select>
-                <div class="form-text">Trajanje važi samo za tabelu, ne za zbirne brojke.</div></div>, "FerOd", "FerDo", "TrajeOd");
+                <div class="form-text">Trajanje važi za tabelu i njen zbir, ne za brojke na vrhu strane.</div></div>, "FerOd", "FerDo", "TrajeOd");
             await Head("zavrsna", "Završna", "Poslednja Pinnacle kvota pre početka", true, null);
             await Head("zavrsnafer", "Završna fer", "Završna Pinnacle kvota bez marže", true, null);
-            await Head("premazavrsnoj", "Prema završnoj", "Koliko je domaća kvota bila veća od završne Pinnacle fer kvote (bez marže): (domaća / završna fer − 1) × 100. Ako se Pinnacle nije pomerio, isto je kao „Iznad fer“.", true, @<div>@{ Range("ZavOd", Model.ZavOd, "ZavDo", Model.ZavDo, "Prema završnoj, %", "0.5", "Važi samo za tabelu, ne za zbirne brojke."); }</div>, "ZavOd", "ZavDo");
+            await Head("premazavrsnoj", "Prema završnoj", "Koliko je domaća kvota bila veća od završne Pinnacle fer kvote (bez marže): (domaća / završna fer − 1) × 100. Ako se Pinnacle nije pomerio, isto je kao „Iznad fer“.", true, @<div>@{ Range("ZavOd", Model.ZavOd, "ZavDo", Model.ZavDo, "Prema završnoj, %", "0.5", "Važi za tabelu i njen zbir, ne za brojke na vrhu strane."); }</div>, "ZavOd", "ZavDo");
             await Head("rezultat", "Rezultat", null, false, @<div>
                 <label class="pop-t" for="f-rez">Rezultat</label>
                 <select form="filters" id="f-rez" name="Rez" class="form-select form-select-sm">
                     <option value="">Svi</option>
                     @foreach (var (v, l) in StatsModel.Results) { <option value="@v" selected="@(Model.Rez == v)">@l</option> }
                 </select>
-                <div class="form-text">Važi samo za tabelu, ne za zbirne brojke.</div></div>, "Rez");
+                <div class="form-text">Važi za tabelu i njen zbir, ne za brojke na vrhu strane.</div></div>, "Rez");
             await Head("zarada", "Zarada", null, true, null);
         }
         <th class="no-m"></th></tr>

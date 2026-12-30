@@ -60,11 +60,18 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     public List<ValueBet> Bets { get; private set; } = [];
     /// <summary>Opklade u tabeli: Bets uz filtere samo za tabelu, poređane po Sort.</summary>
     public List<ValueBet> Table { get; private set; } = [];
+    /// <summary>Zbir završenih opklada iz tabele (sve strane), sa svim filterima, i onima koji važe samo za tabelu.</summary>
+    public BetStats TableTotal { get; private set; } = BetStats.From([]);
+    public int TablePending { get; private set; }
     public int AllCount { get; private set; }
     public BetStats Total { get; private set; } = BetStats.From([]);
     public List<(string Title, List<(string Name, BetStats Stats)> Rows)> Groups { get; } = [];
     /// <summary>Zarada kad bi se igralo N minuta posle pronalaska, i iste te opklade odigrane odmah: mečevi koji su do tada počeli ispadaju, pa se samo ta dva broja smeju porediti.</summary>
     public List<(int Minutes, BetStats Late, BetStats Now)> Delayed { get; } = [];
+    /// <summary>Isti ulog na sve i ulog prema kvoti (StakePlan), za iste opklade; ulog 1 je Ulog.</summary>
+    public StakeResult FlatStake { get; private set; } = StakeResult.From([], _ => 1m);
+    public StakeResult PlanStake { get; private set; } = StakeResult.From([], _ => 1m);
+    public List<(string Label, decimal Stake, StakeResult Result)> StakeSteps { get; private set; } = [];
     public int Pending { get; private set; }
     public List<(string Value, string Label)> Outcomes { get; private set; } = [];
     public List<string> Leagues { get; private set; } = [];
@@ -102,6 +109,8 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
 
         Bets = all.Where(Matches).ToList();
         Table = Sorted(Bets.Where(InTable)).ToList();
+        TableTotal = BetStats.From(Table.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList());
+        TablePending = Table.Count(b => !b.Excluded && b.Result == BetResult.Pending);
         if (!PageSizes.Contains(Prikaz)) Prikaz = PageSizes[0];
         Strana = Math.Clamp(Strana, 1, PageCount);
         OddsNow = await OddsNowAsync(db, PageBets.ToList(), ct);
@@ -110,6 +119,8 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         var settled = Bets.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList();
         Total = BetStats.From(settled);
         BuildCurve(settled);
+        (FlatStake, PlanStake) = (StakeResult.From(settled, _ => 1m), StakeResult.From(settled, b => StakePlan.For(b.DomesticPrice)));
+        StakeSteps = StakePlan.Steps.Select(s => (s.Label, s.Stake, StakeResult.From(settled.Where(b => StakePlan.For(b.DomesticPrice) == s.Stake), _ => s.Stake))).ToList();
         foreach (var (min, price) in new (int, Func<ValueBet, decimal?>)[] { (5, b => b.Price5), (10, b => b.Price10), (15, b => b.Price15), (30, b => b.Price30) })
         {
             var known = settled.Where(b => price(b) is not null).ToList();
