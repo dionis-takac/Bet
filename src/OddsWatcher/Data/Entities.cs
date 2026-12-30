@@ -78,8 +78,12 @@ public class AlertSent
 }
 
 /// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma), ili MaxBet/Starbet po pravilu alarma, samo za evidenciju.</summary>
-/// <remarks>Shin i Power: najbolja domaća kvota (Mozzart, MaxBet, Starbet) bar MinDomesticEvPct iznad Pinnacle fer kvote po tom metodu, samo evidencija.</remarks>
-public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3, Shin = 4, Power = 5 }
+/// <remarks>Shin… i Power…: kvota te kladionice bar MinDomesticEvPct iznad Pinnacle fer kvote po tom metodu, samo evidencija (svaka kladionica posebno).</remarks>
+public enum BetKind
+{
+    Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3,
+    ShinMozzart = 4, PowerMozzart = 5, ShinMaxBet = 6, PowerMaxBet = 7, ShinStarbet = 8, PowerStarbet = 9,
+}
 
 public static class BetKinds
 {
@@ -94,9 +98,29 @@ public static class BetKinds
     /// <summary>Kladionica za evidenciju, ili null za Mozzart (alarm i rano).</summary>
     public static string? Book(BetKind kind) => kind switch
     {
-        BetKind.MaxBet => Services.PulseScoreService.MaxBetKey,
-        BetKind.Starbet => Services.PulseScoreService.StarbetKey,
+        BetKind.MaxBet or BetKind.ShinMaxBet or BetKind.PowerMaxBet => Services.PulseScoreService.MaxBetKey,
+        BetKind.Starbet or BetKind.ShinStarbet or BetKind.PowerStarbet => Services.PulseScoreService.StarbetKey,
+        BetKind.ShinMozzart or BetKind.PowerMozzart => Services.PulseScoreService.MozzartKey,
         _ => null,
+    };
+
+    /// <summary>"Shin" ili "Power" za te liste, inače null.</summary>
+    public static string? Method(BetKind kind) => kind switch
+    {
+        BetKind.ShinMozzart or BetKind.ShinMaxBet or BetKind.ShinStarbet => "Shin",
+        BetKind.PowerMozzart or BetKind.PowerMaxBet or BetKind.PowerStarbet => "Power",
+        _ => null,
+    };
+
+    /// <summary>Lista Shin ili Power za kladionicu.</summary>
+    public static BetKind Of(string method, string book) => (method, book) switch
+    {
+        ("Shin", Services.PulseScoreService.MaxBetKey) => BetKind.ShinMaxBet,
+        ("Shin", Services.PulseScoreService.StarbetKey) => BetKind.ShinStarbet,
+        ("Shin", _) => BetKind.ShinMozzart,
+        (_, Services.PulseScoreService.MaxBetKey) => BetKind.PowerMaxBet,
+        (_, Services.PulseScoreService.StarbetKey) => BetKind.PowerStarbet,
+        _ => BetKind.PowerMozzart,
     };
 }
 

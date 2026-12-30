@@ -45,7 +45,8 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     {
         var found = signals.Current.Select(x => (Signal: x, Kind: BetKind.Alarm)).Concat(signals.Early.Select(x => (Signal: x, Kind: BetKind.Early)))
             .Concat(signals.Tracked.SelectMany(t => t.Value.Select(x => (Signal: x, Kind: BetKinds.Of(t.Key)))))
-            .Concat(signals.Shin.Select(x => (Signal: x, Kind: BetKind.Shin))).Concat(signals.Power.Select(x => (Signal: x, Kind: BetKind.Power))).ToList();
+            .Concat(signals.Shin.Select(x => (Signal: x, Kind: BetKinds.Of("Shin", x.Domestic.Bookmaker))))
+            .Concat(signals.Power.Select(x => (Signal: x, Kind: BetKinds.Of("Power", x.Domestic.Bookmaker)))).ToList();
         var ids = found.Select(x => x.Signal.Match.Id).Distinct().ToList();
         if (ids.Count == 0) return;
         // Najviše jedna opklada po meču u svakoj listi (alarm, rano, evidencija kladionice): prva zabeležena, a od istovremenih ona sa najvećim plusom.

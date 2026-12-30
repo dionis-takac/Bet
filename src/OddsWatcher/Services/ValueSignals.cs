@@ -32,7 +32,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     public IReadOnlyList<ValueSignal> Early { get; private set; } = [];
     /// <summary>Kladionice koje se samo prate (PulseScoreService.TrackedKeys), po istom pravilu kao alarm, ali samo za evidenciju (bez Telegram poruke).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<ValueSignal>> Tracked { get; private set; } = new Dictionary<string, IReadOnlyList<ValueSignal>>();
-    /// <summary>Najbolja domaća kvota bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin, odnosno power metodu; samo evidencija, Fair je fer kvota po tom metodu.</summary>
+    /// <summary>Domaća kvota (svaka kladionica posebno) bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin, odnosno power metodu; samo evidencija, Fair je fer kvota po tom metodu.</summary>
     public IReadOnlyList<ValueSignal> Shin { get; private set; } = [];
     public IReadOnlyList<ValueSignal> Power { get; private set; } = [];
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>

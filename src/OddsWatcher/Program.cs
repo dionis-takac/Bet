@@ -173,6 +173,10 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('ValueBets', 'ClosingFairShin') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairShin] decimal(8,3) NULL;
 
+        -- Shin i Power su kratko bile „najbolja od tri kladionice“ (Kind 4 i 5); sada je svaka kladionica posebna lista.
+        UPDATE [ValueBets] SET [Kind] = CASE WHEN [Kind] = 4 THEN 6 ELSE 7 END WHERE [Kind] IN (4, 5) AND [DomesticBookmaker] = 'maxbet';
+        UPDATE [ValueBets] SET [Kind] = CASE WHEN [Kind] = 4 THEN 8 ELSE 9 END WHERE [Kind] IN (4, 5) AND [DomesticBookmaker] = 'starbet';
+
         IF COL_LENGTH('ValueBets', 'Kind') IS NULL
         ALTER TABLE [ValueBets] ADD [Kind] int NOT NULL DEFAULT 0;
         """);
