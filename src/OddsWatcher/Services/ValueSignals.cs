@@ -84,12 +84,13 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                     if (dom is null) continue;
                     var mozzart = book == PulseScoreService.MozzartKey;
                     var ev = (dom.Price / fair - 1m) * 100m;
+                    var key = (o.MatchId, o.Market, o.Selection, book);
+                    var start = ev >= s.MinDomesticEvPct && _since.TryGetValue(key, out var t) ? t : at;
                     if (mozzart && s.EarlyStats && ev >= s.EarlyMinEvPct && m.CommenceTimeUtc > now.AddHours(s.AlertWindowHours) && m.CommenceTimeUtc <= now.AddHours(s.EarlyWindowHours))
-                        early.Add(new ValueSignal(o, dom, m, fair, ev, at));
+                        early.Add(new ValueSignal(o, dom, m, fair, ev, start));
                     if (ev < s.MinDomesticEvPct) continue;
 
-                    var key = (o.MatchId, o.Market, o.Selection, book);
-                    var start = since[key] = _since.TryGetValue(key, out var t) ? t : at;
+                    since[key] = start;
                     if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes))
                         (mozzart ? held : tracked).Add(new ValueSignal(o, dom, m, fair, ev, start));
                 }

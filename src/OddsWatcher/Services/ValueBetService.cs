@@ -21,6 +21,9 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     /// <summary>Takvi ishodi se ne proveravaju na 15 min kao neobračunati, nego ređe.</summary>
     static readonly TimeSpan RecheckRetry = TimeSpan.FromHours(3);
 
+    /// <summary>Posle ovolike rupe između dve potvrde ne zna se šta je bilo, pa se trajanje iznad fer ne produžava. Starbet pobednik košarke sme da bude star 30 min.</summary>
+    static readonly TimeSpan MaxAboveGap = TimeSpan.FromMinutes(40);
+
     readonly Dictionary<(Sport, DateOnly), DateTime> _nextSettle = [];
 
     /// <summary>Zabeleženo od početka ciklusa; provera ide i posle svake strane kvota.</summary>
@@ -46,6 +49,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
         var known = (await db.ValueBets.Where(v => ids.Contains(v.MatchId)).Select(v => new { v.MatchId, v.Kind }).ToListAsync(ct))
             .Select(v => (v.MatchId, v.Kind)).ToHashSet();
         found = found.GroupBy(x => (x.Signal.Match.Id, x.Kind)).Select(g => g.MaxBy(x => x.Signal.EvPct)).ToList();
+        var minEv = await db.Settings.Select(s => s.MinDomesticEvPct).SingleAsync(ct);
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         foreach (var (x, kind) in found)
         {
@@ -57,11 +61,27 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
                 HomeTeam = m.HomeTeam, AwayTeam = m.AwayTeam, CommenceTimeUtc = m.CommenceTimeUtc,
                 Market = o.Market, Selection = o.Selection, Point = o.Point, Kind = kind, FoundUtc = Now,
                 OpeningPrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = d.Price, DomesticBookmaker = d.Bookmaker, FairPrice = x.Fair,
+                AboveSinceUtc = x.EvPct >= minEv ? x.SinceUtc : null, AboveUntilUtc = x.EvPct >= minEv ? Later(x.SinceUtc, SeenUtc(d)) : null,
                 DropPct = Math.Round((1m - o.Price / o.OpeningPrice) * 100m, 2), EdgePct = Math.Round((d.Price / o.Price - 1m) * 100m, 2),
             });
             FoundInCycle++;
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Do kad je domaća kvota potvrđena: ponuda dodatnih kladionica može biti starija od kruga preuzimanja.</summary>
+    static DateTime SeenUtc(OddsCurrent d) => d.FetchedUtc is { } f && f < d.LastSeenUtc ? f : d.LastSeenUtc;
+    static DateTime Later(DateTime a, DateTime b) => a > b ? a : b;
+
+    /// <summary>Produžava trajanje iznad fer dok uslov važi, a prekida ga na prvoj proveri na kojoj ne važi. Bez obe kvote iz istog kruga ništa se ne zaključuje.</summary>
+    public static void TrackAbove(ValueBet v, OddsCurrent sharp, OddsCurrent? dom, decimal? fair, decimal minEv)
+    {
+        if (v.AboveEnded || v.AboveUntilUtc is not { } until) return;
+        if (dom is null || dom.Point != v.Point || sharp.Point != v.Point || fair is not { } f || f < sharp.Price) return;
+        if ((sharp.LastSeenUtc - dom.LastSeenUtc).Duration() > TimeSpan.FromMinutes(1)) return;
+        var seen = SeenUtc(dom);
+        if ((dom.Price / f - 1m) * 100m < minEv || seen - until > MaxAboveGap) v.AboveEnded = true;
+        else v.AboveUntilUtc = Later(until, seen);
     }
 
     /// <summary>Do početka meča stalno prepisuje poslednju kvotu osnove (Pinnacle, a za stoni tenis bet365), pa na kraju ostaje završna.</summary>
@@ -73,6 +93,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
                           join m in db.Matches on v.MatchId equals m.Id
                           where v.Result == BetResult.Pending && m.CommenceTimeUtc > now
                           select new { v, m }).ToListAsync(ct);
+        var minEv = await db.Settings.Select(s => s.MinDomesticEvPct).SingleAsync(ct);
         foreach (var x in open)
         {
             x.v.CommenceTimeUtc = x.m.CommenceTimeUtc;
@@ -82,6 +103,9 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
             if (market.FirstOrDefault(o => o.Selection == x.v.Selection) is not { } o) continue;
             x.v.ClosingSharp = o.Price;
             x.v.ClosingFair = ValueSignals.FairPrice(market, x.v.Selection, x.v.Market);
+            var dom = await db.OddsCurrent.FirstOrDefaultAsync(d => d.MatchId == x.v.MatchId && d.Market == x.v.Market && d.Selection == x.v.Selection
+                                                                   && d.Bookmaker == x.v.DomesticBookmaker, ct);
+            TrackAbove(x.v, o, dom, x.v.ClosingFair, minEv);
         }
         await db.SaveChangesAsync(ct);
     }

@@ -43,6 +43,8 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     /// <summary>Prednost prema završnoj fer kvoti, u %.</summary>
     [BindProperty(SupportsGet = true)] public decimal? ZavOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? ZavDo { get; set; }
+    /// <summary>Koliko je bar minuta kvota ostala iznad fer; zna se tek posle pronalaska, pa važi samo za tabelu.</summary>
+    [BindProperty(SupportsGet = true)] public int? TrajeOd { get; set; }
     /// <summary>Kolona po kojoj se ređa tabela (SortKeys); minus ispred znači opadajuće. Prazno: najnoviji prvo.</summary>
     [BindProperty(SupportsGet = true)] public string? Sort { get; set; }
 
@@ -123,6 +125,11 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         {
             null => (9, "nepoznato"), < 5 => (0, "ispod 5%"), < 7 => (1, "5–7%"), < 10 => (2, "7–10%"), < 15 => (3, "10–15%"), _ => (4, "15% i više"),
         });
+        AddGroup("Po trajanju iznad fer", settled, b => b.AboveMinutes switch
+        {
+            null => (9, "nepoznato"), < 5 => (0, "ispod 5 min"), < 10 => (1, "bar 5 min"), < 15 => (2, "bar 10 min"), < 20 => (3, "bar 15 min"),
+            < 30 => (4, "bar 20 min"), < 45 => (5, "bar 30 min"), < 60 => (6, "bar 45 min"), _ => (7, "bar 60 min"),
+        });
         AddGroup("Po vremenu do početka", settled, b => (b.CommenceTimeUtc - b.FoundUtc).TotalMinutes switch
         {
             <= 20 => (0, "do 20 min"), <= 40 => (1, "20–40 min"), <= 60 => (2, "40–60 min"), <= 120 => (3, "1–2 h"), _ => (4, "preko 2 h"),
@@ -173,8 +180,13 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     /// <summary>Koliko je kvota bila iznad završne fer kvote, u %; null dok je nema.</summary>
     public static decimal? VsClosing(ValueBet b) => b.ClosingFair is > 1m ? (b.DomesticPrice / b.ClosingFair.Value - 1m) * 100m : null;
 
+    /// <summary>Koliko dugo je kvota bila iznad granice: „bar 10 min“ (u koracima od 5); null ako nije praćeno.</summary>
+    public static string? AboveLabel(ValueBet b) => b.AboveMinutes is not { } m ? null
+        : m >= 5 ? $"bar {(int)(m / 5) * 5} min" : b.AboveEnded || b.CommenceTimeUtc <= DateTime.UtcNow ? "ispod 5 min" : "prati se";
+
     bool InTable(ValueBet b)
     {
+        if (TrajeOd is { } tr && !(b.AboveMinutes >= tr)) return false;
         if ((ZavOd is not null || ZavDo is not null) && VsClosing(b) is null) return false;
         if (ZavOd is { } zo && VsClosing(b) < zo) return false;
         if (ZavDo is { } zd && VsClosing(b) > zd) return false;
@@ -222,6 +234,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         if (PromenaOd is not null || PromenaDo is not null) yield return ($"Promena {Range(N(PromenaOd), N(PromenaDo))} %", ["PromenaOd", "PromenaDo"], false);
         if (KvotaOd is not null || KvotaDo is not null) yield return ("Kvota " + Range(N(KvotaOd), N(KvotaDo)), ["KvotaOd", "KvotaDo"], false);
         if (FerOd is not null || FerDo is not null) yield return ($"Iznad fer {Range(N(FerOd), N(FerDo))} %", ["FerOd", "FerDo"], false);
+        if (TrajeOd is { } tr) yield return ($"Iznad fer bar {tr} min", ["TrajeOd"], true);
         if (ZavOd is not null || ZavDo is not null) yield return ($"Prema završnoj {Range(N(ZavOd), N(ZavDo))} %", ["ZavOd", "ZavDo"], true);
         if (Results.FirstOrDefault(r => r.Value == Rez) is { Label: { } l }) yield return (l, ["Rez"], true);
     }

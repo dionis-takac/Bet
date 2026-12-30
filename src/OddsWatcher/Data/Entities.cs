@@ -127,6 +127,15 @@ public class ValueBet
     public decimal EdgePct { get; set; }
     /// <summary>Koliko je domaća kvota iznad Pinnacle kvote bez marže, u %.</summary>
     public decimal? EvPct => FairPrice is > 1m ? (DomesticPrice / FairPrice.Value - 1m) * 100m : null;
+    /// <summary>
+    /// Od kad do kad je kvota neprekidno bila bar MinDomesticEvPct iznad fer: prva i poslednja provera na kojoj je uslov potvrđen, pa je stvarno trajanje bar toliko.
+    /// Null za opklade iz ranije verzije.
+    /// </summary>
+    public DateTime? AboveSinceUtc { get; set; }
+    public DateTime? AboveUntilUtc { get; set; }
+    /// <summary>Kvota je u međuvremenu pala ispod granice (ili dugo nije proverena), pa se trajanje više ne produžava.</summary>
+    public bool AboveEnded { get; set; }
+    public double? AboveMinutes => (AboveUntilUtc - AboveSinceUtc)?.TotalMinutes;
     /// <summary>Poslednja Pinnacle kvota pre početka i ista bez marže.</summary>
     public decimal? ClosingSharp { get; set; }
     public decimal? ClosingFair { get; set; }
