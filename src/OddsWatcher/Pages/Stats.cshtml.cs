@@ -187,13 +187,22 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     /// <summary>Isto za osvežavanje strane bez ponovnog učitavanja (na minut).</summary>
     public IActionResult OnGetLive() => new JsonResult(live.Current.Keys.Union(books.Current.Keys).ToDictionary(id => id, id => Live(id) is { } x ? new { text = x.Text, live = x.Live } : null));
 
+    /// <summary>LiveScore, MaxBet i Starbet: gotovi za nekoliko sekundi.</summary>
+    public bool RefreshingMain => live.Refresh.Busy || books.Refresh.Busy;
+    /// <summary>bet365 (stoni tenis): jedan poziv u minutu, pa može da potraje.</summary>
+    public bool RefreshingBet365 => bet365.Refresh.Busy;
+    /// <summary>Kad je završeno poslednje osvežavanje na dugme.</summary>
+    public DateTime? RefreshedUtc => new[] { live.Refresh.DoneUtc, books.Refresh.DoneUtc, bet365.Refresh.DoneUtc }.Max();
+
+    /// <summary>Strana ovo pita dok osvežavanje traje, pa se na kraju ponovo učita.</summary>
+    public IActionResult OnGetRefreshStatus() => new JsonResult(new { main = RefreshingMain, bet365 = RefreshingBet365 });
+
     /// <summary>Dugme „Osveži rezultate“: LiveScore odmah, MaxBet i Starbet rezultati (samo na ovo dugme) i bet365 rezultati stonog tenisa.</summary>
     public IActionResult OnPostRefreshLive()
     {
         live.RefreshNow();
         bet365.RefreshNow();
         books.RefreshNow();
-        TempData["Msg"] = "Rezultati se preuzimaju (LiveScore, MaxBet, Starbet); strana ih prikaže za minut.";
         return Redirect(Request.Headers.Referer.ToString() is { Length: > 0 } back ? back : "/Stats");
     }
 

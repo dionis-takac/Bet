@@ -221,7 +221,8 @@ else
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h5 class="mb-0">Zabeleženi mečevi</h5>
-    <form method="post" asp-page-handler="RefreshLive" class="ms-auto">
+    <span id="refresh-status" class="ms-auto small text-muted" role="status" data-main="@(Model.RefreshingMain ? "1" : "")" data-bet365="@(Model.RefreshingBet365 ? "1" : "")">@(Model.RefreshedUtc is { } done ? $"Osveženo u {Model.Local(done):HH:mm:ss}" : "")</span>
+    <form method="post" asp-page-handler="RefreshLive" id="refresh-form">
         <button class="btn btn-sm btn-outline-danger" title="Preuzmi rezultate odmah: LiveScore, a MaxBet i Starbet samo na ovo dugme (po jedan poziv po kladionici za svaki dan sa opkladom bez rezultata, kroz tunel). Za stoni tenis i bet365 (po jedan PulseScore poziv za svaki meč koji je počeo pre bar 45 min).">● Osveži rezultate</button>
     </form>
 </div>
@@ -303,6 +304,49 @@ else
 
 @section Scripts {
 <script>
+// „Osveži rezultate“: indikator dok server preuzima, pa ponovno učitavanje strane (mesto na strani i filteri ostaju).
+(() => {
+    const form = document.getElementById('refresh-form'), status = document.getElementById('refresh-status'), btn = form.querySelector('button');
+    const label = btn.textContent;
+    let main = !!status.dataset.main, bet365 = !!status.dataset.bet365, timer;
+    const show = () => {
+        btn.disabled = main || bet365;
+        btn.innerHTML = btn.disabled ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Osvežavanje…' : label;
+        if (main) status.textContent = 'Preuzimam rezultate…';
+        else if (bet365) status.textContent = 'Ostalo je gotovo, još stoni tenis (oko minut po meču)…';
+    };
+    // Ne prekida popunjavanje filtera: učitava se čim se polje napusti.
+    const typing = () => !!document.activeElement?.matches('input, select, textarea');
+    async function poll() {
+        try {
+            const r = await fetch('?handler=RefreshStatus', { cache: 'no-store' });
+            if (r.ok) {
+                const s = await r.json();
+                if ((main && !s.main || bet365 && !s.bet365 && !s.main) && !typing()) { location.reload(); return; }
+            }
+        } catch { /* aplikacija se možda ponovo pokreće */ }
+        timer = setTimeout(poll, 1500);
+    }
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const body = new FormData(form);
+        main = bet365 = true;
+        show();
+        try {
+            // Server odgovara preusmeravanjem na istu stranu; ovde se ne prati.
+            const r = await fetch(form.action, { method: 'POST', body, redirect: 'manual' });
+            if (r.type !== 'opaqueredirect' && !r.ok) throw new Error(r.status);
+            clearTimeout(timer);
+            poll();
+        } catch {
+            main = bet365 = false;
+            show();
+            status.textContent = 'Osvežavanje nije pokrenuto. Učitaj stranu ponovo i probaj još jednom.';
+        }
+    });
+    if (main || bet365) { show(); poll(); }
+})();
+
 // Rezultati uživo i stanje mečeva u toku: na minut, samo dok na strani ima opklada na čekanju.
 (() => {
     const cells = [...document.querySelectorAll('[data-live]')];

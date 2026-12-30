@@ -23,9 +23,13 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
 
     readonly SemaphoreSlim _wake = new(0, 1);
 
+    /// <summary>Da li je osvežavanje na dugme još u toku.</summary>
+    public RefreshTracker Refresh { get; } = new(clock);
+
     /// <summary>Dugme „Osveži rezultate uživo“: odmah, bez čekanja minuta.</summary>
     public void RefreshNow()
     {
+        Refresh.Request();
         if (_wake.CurrentCount == 0) _wake.Release();
     }
 
@@ -33,9 +37,11 @@ public class LiveScoresWorker(IDbContextFactory<AppDbContext> dbf, ResultsServic
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            var covered = Refresh.Begin();
             try { await UpdateAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning("Rezultati uživo: {Message}", ex.Message); }
+            finally { Refresh.End(covered); }
 
             try { await _wake.WaitAsync(Every, stoppingToken); }
             catch (OperationCanceledException) { break; }

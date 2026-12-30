@@ -30,12 +30,14 @@ public class Bet365ResultsWorker(IDbContextFactory<AppDbContext> dbf, PulseScore
 
     readonly Dictionary<string, DateTime> _checked = [];
     readonly SemaphoreSlim _wake = new(0, 1);
-    volatile bool _force;
+
+    /// <summary>Da li je osvežavanje na dugme još u toku.</summary>
+    public RefreshTracker Refresh { get; } = new(clock);
 
     /// <summary>Dugme „Osveži rezultate uživo“: odmah proverava sve takve mečeve posle FirstCheck, bez čekanja Retry.</summary>
     public void RefreshNow()
     {
-        _force = true;
+        Refresh.Request();
         if (_wake.CurrentCount == 0) _wake.Release();
     }
 
@@ -43,11 +45,11 @@ public class Bet365ResultsWorker(IDbContextFactory<AppDbContext> dbf, PulseScore
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var force = _force;
-            _force = false;
-            try { await UpdateAsync(force, stoppingToken); }
+            var covered = Refresh.Begin();
+            try { await UpdateAsync(Refresh.Requested(covered), stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning("bet365 rezultati: {Message}", ex.Message); }
+            finally { Refresh.End(covered); }
 
             try { await _wake.WaitAsync(Every, stoppingToken); }
             catch (OperationCanceledException) { break; }

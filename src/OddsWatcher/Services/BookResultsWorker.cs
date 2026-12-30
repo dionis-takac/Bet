@@ -20,9 +20,13 @@ public class BookResultsWorker(IDbContextFactory<AppDbContext> dbf, IEnumerable<
     /// <summary>Rezultat uživo po ID-u meča, za opklade na čekanju (samo Starbet ga daje).</summary>
     public IReadOnlyDictionary<string, LiveView> Current { get; private set; } = new Dictionary<string, LiveView>();
 
+    /// <summary>Da li je osvežavanje na dugme još u toku.</summary>
+    public RefreshTracker Refresh { get; } = new(clock);
+
     /// <summary>Dugme „Osveži rezultate“ u Statistici: jedini način da se pozovu MaxBet i Starbet rezultati.</summary>
     public void RefreshNow()
     {
+        Refresh.Request();
         if (_wake.CurrentCount == 0) _wake.Release();
     }
 
@@ -35,9 +39,11 @@ public class BookResultsWorker(IDbContextFactory<AppDbContext> dbf, IEnumerable<
             try { await _wake.WaitAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
 
+            var covered = Refresh.Begin();
             try { await UpdateAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogWarning("Rezultati MaxBet/Starbet: {Message}", ex.Message); }
+            finally { Refresh.End(covered); }
         }
     }
 
