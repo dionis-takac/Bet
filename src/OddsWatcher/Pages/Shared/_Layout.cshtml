@@ -1,6 +1,13 @@
 @{
     var path = Context.Request.Path.Value ?? "/";
-    (string Url, string Icon, string Label)[] nav = [("/", "📋", "Mečevi"), ("/Alerts", "🔔", "Alarmi"), ("/Stats", "📈", "Statistika"), ("/Settings", "⚙️", "Podešavanja")];
+    // Ikonice su linijske, 24×24, u boji teksta.
+    (string Url, string Icon, string Label)[] nav =
+    [
+        ("/", "M4 6h16M4 12h16M4 18h10", "Mečevi"),
+        ("/Alerts", "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4", "Alarmi"),
+        ("/Stats", "M4 19h16M7 15v-4M12 15V6M17 15V9", "Statistika"),
+        ("/Settings", "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4", "Podešavanja"),
+    ];
     bool Active(string url) => url == "/" ? path is "/" or "/Index" : path.StartsWith(url, StringComparison.OrdinalIgnoreCase);
 }
 <!DOCTYPE html>
@@ -8,121 +15,23 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#212529" />
+    <meta name="theme-color" content="#ffffff" />
     <title>@ViewData["Title"] – OddsWatcher</title>
+    <link rel="icon" type="image/svg+xml" href="~/icon.svg" asp-append-version="true" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-    <style>
-        body { background: #f6f7f9; }
-        main { max-width: 1400px; }
-        .table td, .table th { vertical-align: middle; }
-        .odds { font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .down { color: #b42318; font-weight: 600; }
-        .up { color: #067647; }
-        /* Uslov za alarm je ispunjen – mora da se vidi na prvi pogled */
-        .table .cell-play, .cell-play { background: #c9f0da; box-shadow: inset 0 0 0 3px #087443; }
-        .ev { border-radius: 4px; padding: 1px 5px; font-weight: 600; }
-        .table .cell-early, .cell-early { background: #fff3c4; color: #7a4d00; }
-        .row-play > td { background: #e3f6ec; border-top: 2px solid #087443; border-bottom: 2px solid #087443; }
-        .tag-play { display: inline-block; background: #087443; color: #fff; font-weight: 700; border-radius: 4px; padding: 1px 8px; margin-top: 2px; }
-        .tag-early { font-weight: 600; }
-        .tag-drop { display: inline-block; background: #ede9fe; color: #4c1d95; font-weight: 700; border-radius: 4px; padding: 0 5px; font-size: .75rem; white-space: nowrap; }
-        td:not(.cell-play):not(.cell-early) .min { color: #6c757d; }
-        .hint { cursor: help; }
-        /* Rezultat uživo u statistici */
-        .live { color: #b42318; font-weight: 600; white-space: nowrap; }
-        .live::before { content: "● "; animation: blink 1.5s step-start infinite; }
-        @@keyframes blink { 50% { opacity: 0; } }
-        /* Polje sa kvotama: red po kladionici (oznaka levo, kvota desno), uvek isti raspored */
-        .oc { display: inline-flex; flex-direction: column; gap: 1px; min-width: 5.75rem; font-variant-numeric: tabular-nums; }
-        .oc-row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding: 0 .35rem; border-radius: 4px; border-left: 3px solid transparent; white-space: nowrap; }
-        .oc-l { font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; }
-        .oc-v { font-weight: 500; }
-        .oc-pin { border-bottom: 1px dashed #dee2e6; border-radius: 0; margin-bottom: 1px; }
-        .oc-pin .oc-v { color: #495057; }
-        /* Svaka kladionica ima svoju boju (oznaka uvek, ceo red kad je njena kvota veća): Mozzart narandžasto, MaxBet plavo, Starbet ružičasto */
-        .oc-moz .oc-l { color: #c2410c; font-weight: 700; }
-        .oc-max .oc-l { color: #1d4ed8; font-weight: 700; }
-        .oc-star .oc-l { color: #be185d; font-weight: 700; }
-        .oc-best .oc-v { font-weight: 700; }
-        .oc-best.oc-moz { background: #ffedd5; border-left-color: #ea580c; }
-        .oc-best.oc-moz .oc-l, .oc-best.oc-moz .oc-v { color: #9a3412; }
-        .oc-best.oc-max { background: #dbeafe; border-left-color: #2563eb; }
-        .oc-best.oc-max .oc-l, .oc-best.oc-max .oc-v { color: #1e3a8a; }
-        .oc-best.oc-star { background: #fce7f3; border-left-color: #db2777; }
-        .oc-best.oc-star .oc-l, .oc-best.oc-star .oc-v { color: #831843; }
-        .oc-old .oc-v { text-decoration: line-through; opacity: .5; }
-        .oc-foot { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 3px; min-height: 1.2rem; }
-        .oc-foot .min { font-size: .75rem; }
-        .ev-oc-max { background: #dbeafe; color: #1e3a8a; font-size: .75rem; }
-        .ev-oc-star { background: #fce7f3; color: #831843; font-size: .75rem; }
-        /* Polja se poravnavaju uz vrh i imaju istu širinu i visinu podnožja, pa su redovi Pin/Moz/Max u istoj visini u celom redu */
-        .matches td.price { vertical-align: top; width: 7rem; }
-        .oc-foot { min-height: 2.6rem; }
-        .oc-none { display: inline-block; padding-top: 1.4rem; }
-        .small-log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; max-height: 300px; overflow: auto; }
-        .play-card { background: #e3f6ec; border: 2px solid #087443; border-radius: .75rem; padding: 1rem; height: 100%; }
-        .play-card .pick { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-        .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; }
-        summary { cursor: pointer; }
-        .navbar .nav-link.active { font-weight: 600; }
-        .bottom-nav { display: none; }
-
-        @@media (max-width: 767.98px) {
-            body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
-            .top-nav .navbar-nav { display: none; }
-            .bottom-nav { display: flex; position: fixed; inset: auto 0 0 0; z-index: 1030; background: #fff; border-top: 1px solid #dee2e6; padding-bottom: env(safe-area-inset-bottom); }
-            .bottom-nav a { flex: 1; text-align: center; padding: .45rem 0; font-size: .75rem; color: #495057; text-decoration: none; }
-            .bottom-nav a span { display: block; font-size: 1.25rem; line-height: 1.3; }
-            .bottom-nav a.active { color: #087443; font-weight: 700; box-shadow: inset 0 3px 0 #087443; }
-            .btn-sm { padding: .45rem .8rem; }
-            .save { position: sticky; bottom: calc(4.5rem + env(safe-area-inset-bottom)); width: 100%; z-index: 1020; }
-            /* 16px: iPhone inače uveća stranu kad se dodirne polje */
-            .form-control, .form-select { font-size: 1rem !important; }
-
-            /* Tabela u kojoj svaki red postaje kartica; naziv kolone dolazi iz data-label */
-            .stack, .stack tbody { display: block; background: transparent !important; }
-            .stack thead { display: none; }
-            .stack tr { display: block; background: #fff; border: 1px solid #dee2e6; border-radius: .6rem; margin-bottom: .6rem; padding: .5rem .75rem; }
-            .stack td { display: flex; justify-content: space-between; gap: 1rem; border: 0; padding: .15rem 0; text-align: right; background: transparent; box-shadow: none; }
-            .stack td[data-label]::before { content: attr(data-label); color: #6c757d; font-weight: 400; text-align: left; }
-            .stack tr { display: flex; flex-direction: column; }
-            .stack td.stack-title { order: -1; font-weight: 600; text-align: left; font-size: 1.05rem; }
-            .stack td.stack-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: .5rem; padding-top: .5rem; }
-
-            /* Mečevi: naziv gore, kvote jedna pored druge */
-            .matches, .matches tbody { display: block; background: transparent !important; }
-            .matches thead { display: none; }
-            .matches tr { display: flex; flex-wrap: wrap; gap: .25rem; background: #fff; border: 1px solid #dee2e6; border-radius: .6rem; margin-bottom: .6rem; padding: .6rem; }
-            .matches tr.row-play { border: 2px solid #087443; background: #e3f6ec; }
-            .matches td { border: 0 !important; padding: 0; background: transparent; }
-            .matches td.info { flex: 0 0 auto; color: #6c757d; font-size: .85rem; }
-            .matches td.title { flex: 0 0 100%; font-weight: 600; margin-bottom: .25rem; }
-            /* Do tri polja u redu (1 X 2), golovi ispod; polje se širi do kraja reda */
-            .matches td.price { flex: 1 1 calc(33.333% - .25rem); min-width: 6rem; border-radius: .4rem; padding: .3rem .25rem !important; background: #f6f7f9; white-space: normal; }
-            .matches td.price .oc { width: 100%; max-width: 8rem; }
-            .matches td.price.cell-play { background: #c9f0da; }
-            .matches td.price.cell-early { background: #fff3c4; }
-            .matches td.price::before { content: attr(data-label); display: block; font-weight: 700; }
-            .matches td.price .ev { display: inline-block; padding: 1px 3px; }
-            .matches td.price.unused { display: none; }
-            .tag-play { padding: 1px 4px; font-size: .7rem; }
-        }
-        /* Posle pravila za telefon, da filter uvek pobedi */
-        .matches tr.hide { display: none; }
-    </style>
+    <link href="https://cdn.jsdelivr.net/npm/@@fontsource-variable/figtree@@5/index.min.css" rel="stylesheet" />
+    <link href="~/site.css" rel="stylesheet" asp-append-version="true" />
 </head>
 <body>
-<nav class="navbar navbar-expand navbar-dark bg-dark mb-3 top-nav">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="/">⚽ OddsWatcher</a>
-        <ul class="navbar-nav">
-            @foreach (var n in nav)
-            {
-                <li class="nav-item"><a class="nav-link @(Active(n.Url) ? "active" : "")" href="@n.Url">@n.Label</a></li>
-            }
-        </ul>
-    </div>
-</nav>
+<header class="top-nav"><div class="px-3 px-md-4">
+    <a class="brand" href="/"><img src="~/icon.svg" asp-append-version="true" width="26" height="26" alt="" />OddsWatcher</a>
+    <nav class="top-links" aria-label="Glavni meni">
+        @foreach (var n in nav)
+        {
+            <a class="@(Active(n.Url) ? "active" : "")" aria-current="@(Active(n.Url) ? "page" : null)" href="@n.Url">@n.Label</a>
+        }
+    </nav>
+</div></header>
 <main class="container-fluid px-3 px-md-4 pb-4">
     @if (TempData["Msg"] is string msg)
     {
@@ -133,7 +42,7 @@
 <nav class="bottom-nav" aria-label="Meni">
     @foreach (var n in nav)
     {
-        <a class="@(Active(n.Url) ? "active" : "")" href="@n.Url"><span aria-hidden="true">@n.Icon</span>@n.Label</a>
+        <a class="@(Active(n.Url) ? "active" : "")" aria-current="@(Active(n.Url) ? "page" : null)" href="@n.Url"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="@n.Icon" /></svg>@n.Label</a>
     }
 </nav>
 @await RenderSectionAsync("Scripts", required: false)

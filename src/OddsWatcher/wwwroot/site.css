@@ -1,0 +1,250 @@
+/* Zelena je samo za „igraj“ i plus, a boje kladionica samo za kladionice; sve ostalo je neutralno. */
+:root {
+    --ink: #16211b; --muted: #5d6962; --line: #e1e6e2; --ground: #f3f5f3; --surface: #fff; --soft: #f0f3f1;
+    --go: #0a6b45; --go-soft: #e2f4ea; --bad: #b42318; --early: #fff3c4;
+    --moz: #c2410c; --max: #1d4ed8; --star: #be185d;
+    --nav-h: 3.75rem; --radius: .75rem;
+    --bs-body-font-family: "Figtree Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --bs-body-bg: var(--ground); --bs-body-color: var(--ink); --bs-border-color: var(--line);
+    --bs-secondary-color: var(--muted); --bs-border-radius: .5rem; --bs-border-radius-sm: .45rem;
+    --bs-link-color-rgb: 22, 33, 27; --bs-link-hover-color-rgb: 10, 107, 69;
+}
+body { background: var(--ground); color: var(--ink); }
+main { max-width: 1400px; padding-top: 1.5rem; }
+a { text-underline-offset: .2em; text-decoration-color: #a9b5ae; }
+.text-muted { color: var(--muted) !important; }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+summary { cursor: pointer; }
+.odds { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.down { color: var(--bad); font-weight: 600; }
+.up { color: var(--go); font-weight: 600; }
+.table td.up { color: var(--go); }
+.table td.down { color: var(--bad); }
+.hint { cursor: help; }
+
+/* Naslovi */
+h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; margin: 0; }
+h2 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+h3 { font-size: .95rem; font-weight: 650; margin: 0 0 .5rem; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: 1rem; }
+.sec { margin-top: 2.25rem; }
+
+/* Meni */
+.top-nav { position: sticky; top: 0; z-index: 1030; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-nav > div { max-width: 1400px; height: var(--nav-h); margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+.brand { font-weight: 750; font-size: 1.15rem; letter-spacing: -.025em; text-decoration: none; display: flex; align-items: center; gap: .55rem; }
+.brand svg { width: 1.6rem; height: 1.6rem; }
+.top-links { display: flex; gap: .25rem; }
+.top-links a { padding: .45rem .85rem; border-radius: .5rem; text-decoration: none; color: var(--muted); font-weight: 550; }
+.top-links a:hover { background: var(--soft); color: var(--ink); }
+.top-links a.active { background: var(--soft); color: var(--ink); font-weight: 650; }
+.bottom-nav { display: none; }
+
+/* Dugmad i polja */
+.btn { font-weight: 600; }
+.btn-sm { --bs-btn-padding-y: .38rem; --bs-btn-padding-x: .75rem; }
+.btn-primary { --bs-btn-bg: var(--ink); --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #2c3a32; --bs-btn-hover-border-color: #2c3a32; --bs-btn-active-bg: #000; --bs-btn-active-border-color: #000; --bs-btn-disabled-bg: var(--ink); --bs-btn-disabled-border-color: var(--ink); }
+.btn-outline-secondary { --bs-btn-color: var(--ink); --bs-btn-bg: var(--surface); --bs-btn-border-color: #ccd4ce; --bs-btn-hover-bg: var(--soft); --bs-btn-hover-color: var(--ink); --bs-btn-hover-border-color: #b3beb7; --bs-btn-active-bg: var(--line); --bs-btn-active-color: var(--ink); --bs-btn-active-border-color: #b3beb7; --bs-btn-disabled-color: var(--muted); --bs-btn-disabled-bg: var(--surface); --bs-btn-disabled-border-color: var(--line); }
+.form-control, .form-select { border-color: #ccd4ce; background-color: var(--surface); }
+.form-control:focus, .form-select:focus, .form-check-input:focus { border-color: var(--go); box-shadow: 0 0 0 3px rgb(10 107 69 / .15); }
+.form-check-input:checked { background-color: var(--go); border-color: var(--go); }
+.form-label { font-weight: 550; }
+.form-text { color: var(--muted); }
+
+/* Površine */
+.card { --bs-card-bg: var(--surface); border-color: var(--line); border-radius: var(--radius); }
+.alert { border: 0; border-radius: var(--radius); padding: .85rem 1.1rem; }
+.alert-warning { background: #fdf3d3; color: #5c4300; }
+.alert-success { background: var(--go-soft); color: #064e31; }
+.alert-danger { background: #fde8e6; color: #8a1a11; }
+.alert-secondary, .alert-info { background: #e7ece9; color: var(--ink); }
+.verdicts { display: grid; gap: .75rem; margin-bottom: 1rem; }
+.verdicts .alert { margin: 0; }
+
+/* Stanje programa */
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.75rem; padding: .8rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.status b { font-weight: 650; }
+.status form { margin-left: auto; }
+.dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .35rem; }
+.meter { display: inline-block; vertical-align: middle; width: 6rem; height: .4rem; border-radius: 1rem; background: var(--line); overflow: hidden; margin-left: .5rem; }
+.meter i { display: block; height: 100%; background: var(--ink); border-radius: inherit; }
+
+/* Igraj sada */
+.play-card { background: var(--go); color: #fff; border-radius: var(--radius); padding: 1.1rem 1.25rem; height: 100%; display: flex; flex-direction: column; gap: .15rem; }
+.play-card .soft { color: #cdebdc; font-size: .875rem; }
+.play-card .match { font-weight: 650; font-size: 1.05rem; }
+.play-card .pick { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-top: auto; padding-top: .9rem; }
+.play-card .pick strong { font-size: 1.35rem; line-height: 1.2; }
+.play-card .price { font-size: 2.4rem; font-weight: 750; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.play-card .rule { border-top: 1px solid rgb(255 255 255 / .25); margin-top: .8rem; padding-top: .7rem; font-size: .925rem; }
+.empty { padding: 1.1rem; color: var(--muted); background: var(--surface); border: 1px dashed #ccd4ce; border-radius: var(--radius); }
+
+/* Tabele */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; }
+.table { --bs-table-bg: transparent; --bs-table-hover-bg: #f7f9f7; margin: 0; }
+.table > :not(caption) > * > * { padding: .6rem .7rem; border-bottom-color: var(--line); }
+.table tbody tr:last-child > td { border-bottom: 0; }
+.table td, .table th { vertical-align: middle; }
+.table thead th { font-size: .8rem; font-weight: 600; color: var(--muted); background: var(--surface); white-space: nowrap; }
+.panel .table thead th { position: sticky; top: 0; z-index: 1; }
+.league { display: block; color: var(--muted); font-size: .825rem; font-weight: 400; }
+.team { font-weight: 600; }
+.result { display: inline-block; padding: .1rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.result.won { background: var(--go-soft); color: #075236; }
+.result.lost { background: #fde8e6; color: #8a1a11; }
+.acts .btn { --bs-btn-padding-y: .2rem; --bs-btn-padding-x: .5rem; --bs-btn-font-size: .8rem; }
+.acts .btn-outline-secondary:not(:hover) { --bs-btn-border-color: var(--line); --bs-btn-color: var(--muted); }
+
+/* Mečevi */
+.matches-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.matches thead th { position: sticky; top: var(--nav-h); z-index: 2; box-shadow: 0 1px 0 var(--line); font-size: .9rem; }
+.matches thead th:first-child { border-top-left-radius: var(--radius); }
+.matches thead th:last-child { border-top-right-radius: var(--radius); }
+.matches td { vertical-align: top !important; }
+.matches td.price { width: 7.4rem; }
+.matches .time { font-size: 1.05rem; font-weight: 650; }
+.row-play > td { background: var(--go-soft); }
+.cell-play { background: #c4ecd6 !important; box-shadow: inset 0 0 0 2px var(--go) !important; }
+.cell-early { background: var(--early) !important; }
+.tag-play { display: inline-block; background: var(--go); color: #fff; font-weight: 700; border-radius: .4rem; padding: .1rem .6rem; margin-top: .25rem; }
+.tag-early { font-weight: 600; color: #7a4d00; }
+.tag-drop { display: inline-block; background: #ede9fe; color: #4c1d95; font-weight: 650; border-radius: .35rem; padding: 0 .4rem; font-size: .78rem; white-space: nowrap; }
+.ev { border-radius: .35rem; padding: .05rem .4rem; font-weight: 650; }
+.ev-minus { color: var(--muted); font-weight: 500; }
+
+/* Polje sa kvotama: red po kladionici (oznaka levo, kvota desno), uvek isti raspored */
+.oc { display: flex; flex-direction: column; gap: 1px; min-width: 5.75rem; font-variant-numeric: tabular-nums; }
+.oc-row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding: .05rem .45rem; border-radius: .35rem; white-space: nowrap; }
+.oc-l { font-size: .75rem; font-weight: 600; color: var(--muted); }
+.oc-v { font-weight: 500; font-size: .925rem; }
+.oc-pin { border-bottom: 1px solid var(--line); border-radius: 0; margin-bottom: 2px; }
+.oc-pin .oc-v { color: var(--muted); }
+/* Svaka kladionica ima svoju boju (oznaka uvek, ceo red kad je njena kvota veća): Mozzart narandžasto, MaxBet plavo, Starbet ružičasto */
+.oc-moz .oc-l { color: var(--moz); }
+.oc-max .oc-l { color: var(--max); }
+.oc-star .oc-l { color: var(--star); }
+.oc-best .oc-v { font-weight: 700; }
+.oc-best.oc-moz { background: #ffeddc; }
+.oc-best.oc-moz * { color: #8f340f; }
+.oc-best.oc-max { background: #dfeafe; }
+.oc-best.oc-max * { color: #1e3a8a; }
+.oc-best.oc-star { background: #fce7f3; }
+.oc-best.oc-star * { color: #831843; }
+.oc-old .oc-v { text-decoration: line-through; opacity: .55; }
+.oc-foot { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: .35rem; min-height: 2.6rem; }
+.oc-foot .min { font-size: .78rem; color: var(--muted); }
+.ev-oc-max { background: #dfeafe; color: #1e3a8a; font-size: .78rem; }
+.ev-oc-star { background: #fce7f3; color: #831843; font-size: .78rem; }
+.oc-none { display: inline-block; padding-top: .2rem; }
+
+/* Statistika */
+.seg { display: inline-flex; max-width: 100%; overflow-x: auto; gap: .2rem; padding: .25rem; background: #e5eae6; border-radius: .7rem; }
+.seg a { padding: .4rem .9rem; border-radius: .5rem; text-decoration: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.seg a:hover { color: var(--ink); }
+.seg a.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(22 33 27 / .12); }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.chips a { padding: .3rem .8rem; border: 1px solid #ccd4ce; border-radius: 2rem; background: var(--surface); text-decoration: none; font-size: .875rem; font-weight: 550; }
+.chips a:hover { background: var(--soft); }
+.chips a.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+/* Zaglavlje sa filterom */
+.col-h { display: inline-flex; align-items: center; gap: .15rem; }
+.col-h a { color: inherit; text-decoration: none; }
+.col-h a:hover, th[aria-sort] .col-h a { color: var(--ink); }
+.funnel { border: 0; background: none; padding: .3rem; border-radius: .35rem; line-height: 0; }
+.funnel svg { width: .85rem; height: .85rem; fill: none; stroke: #8b978f; stroke-width: 2.2; stroke-linejoin: round; }
+.funnel:hover { background: var(--soft); }
+.funnel.on { background: var(--ink); }
+.funnel.on svg { stroke: #fff; fill: #fff; }
+.pop { position: fixed; inset: auto; margin: 0; width: 17rem; max-width: calc(100vw - 1rem); padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(22 33 27 / .16); font-size: .9rem; font-weight: 400; text-align: left; white-space: normal; }
+.pop-t { display: block; font-weight: 600; margin-bottom: .25rem; }
+.pop-menu { width: 14rem; padding: .35rem; }
+.pop-menu button { display: block; width: 100%; padding: .5rem .7rem; border: 0; border-radius: .45rem; background: none; color: var(--ink); text-align: left; }
+.pop-menu button:hover:not(:disabled) { background: var(--soft); }
+.pop-menu button:disabled { color: var(--muted); opacity: .6; }
+#meci { scroll-margin-top: calc(var(--nav-h) + 1rem); }
+.bets > :not(caption) > * > * { padding-left: .5rem; padding-right: .5rem; }
+.bets > :not(caption) > * > :first-child { padding-left: 1rem; }
+.bets > :not(caption) > * > :last-child { padding-right: 1rem; }
+.bets .stack-title { min-width: 13rem; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.kpi { background: var(--surface); padding: 1.1rem 1.25rem; }
+.kpi .k { color: var(--muted); font-size: .9rem; font-weight: 550; }
+.kpi .v { font-size: 2.1rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.kpi .n { color: var(--muted); font-size: .85rem; }
+.kpi.minor .v { font-size: 1.4rem; letter-spacing: -.02em; }
+.curve { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; }
+.fold { border-top: 1px solid var(--line); }
+.fold > summary { padding: .9rem .25rem; font-weight: 650; }
+.fold[open] { padding-bottom: 1.25rem; }
+.fold + .fold { border-bottom: 1px solid var(--line); }
+.live { color: var(--bad); font-weight: 600; white-space: nowrap; }
+.live::before { content: "● "; animation: blink 1.5s step-start infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.pagination { --bs-pagination-color: var(--ink); --bs-pagination-hover-color: var(--ink); --bs-pagination-active-bg: var(--ink); --bs-pagination-active-border-color: var(--ink); --bs-pagination-disabled-bg: var(--surface); }
+
+.small-log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; max-height: 300px; overflow: auto; border-radius: .5rem; }
+.save-bar { position: sticky; bottom: 0; z-index: 1020; padding: .9rem 0; background: linear-gradient(transparent, var(--ground) 35%); }
+
+@media (min-width: 992px) { .verdicts { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 1199.98px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+
+@media (max-width: 767.98px) {
+    body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    main { padding-top: 1rem; }
+    :root { --nav-h: 3.1rem; }
+    .top-links { display: none; }
+    .bottom-nav { display: flex; position: fixed; inset: auto 0 0 0; z-index: 1030; background: var(--surface); border-top: 1px solid var(--line); padding: .3rem .4rem calc(.3rem + env(safe-area-inset-bottom)); }
+    .bottom-nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .35rem 0; font-size: .75rem; font-weight: 550; color: var(--muted); text-decoration: none; border-radius: .6rem; }
+    .bottom-nav svg { width: 1.4rem; height: 1.4rem; }
+    .bottom-nav a.active { color: var(--ink); background: var(--soft); font-weight: 700; }
+    .btn-sm { --bs-btn-padding-y: .5rem; --bs-btn-padding-x: .85rem; }
+    .acts .btn { --bs-btn-padding-y: .4rem; --bs-btn-padding-x: .75rem; --bs-btn-font-size: .875rem; }
+    .save-bar { bottom: calc(4rem + env(safe-area-inset-bottom)); }
+    .save-bar .btn { width: 100%; }
+    .status form { margin-left: 0; width: 100%; }
+    .status form .btn { flex: 1; }
+    .match-filters .form-select { flex: 1 1 calc(50% - .5rem); width: auto !important; min-width: 0; }
+    .match-filters .form-control { max-width: none !important; }
+    /* 16px: iPhone inače uveća stranu kad se dodirne polje */
+    .form-control, .form-select { font-size: 1rem !important; }
+    .kpi { padding: .85rem .9rem; }
+    .kpi .v { font-size: 1.55rem; }
+    .kpi.minor .v { font-size: 1.25rem; }
+
+    /* Tabela u kojoj svaki red postaje kartica: naziv kolone (data-label) iznad vrednosti, tri u redu */
+    .panel:has(> .stack) { background: none; border: 0; overflow: visible; }
+    .stack, .stack tbody { display: block; }
+    .stack thead { display: none; }
+    /* Kolone za ređanje i filtere postaju traka koja se pomera u stranu */
+    .bets thead { display: block; margin: 0 -1rem .75rem; padding: 0 1rem; overflow-x: auto; }
+    .bets thead tr { display: flex; gap: .4rem; background: none; border: 0; margin: 0; padding: 0; }
+    .bets thead th { display: flex; align-items: center; min-height: 2.4rem; position: static !important; padding: .25rem .5rem .25rem .8rem !important; border: 1px solid #ccd4ce; border-radius: 2rem; font-size: .875rem; }
+    .bets thead th.no-m { display: none; }
+    .bets .funnel { padding: .5rem; }
+    .stack tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: .75rem; padding: .9rem; }
+    .stack td { border: 0; padding: 0 !important; text-align: left !important; background: transparent; box-shadow: none; min-width: 0; }
+    .stack td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+    .stack td.stack-title { order: -1; grid-column: 1 / -1; font-size: 1.05rem; }
+    .stack td.stack-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem; }
+    .stack td[colspan] { grid-column: 1 / -1; }
+
+    /* Mečevi: naziv gore, kvote jedna pored druge */
+    .matches-wrap { background: none; border: 0; }
+    .matches, .matches tbody { display: block; }
+    .matches thead { display: none; }
+    .matches tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: .75rem; padding: .85rem; }
+    .matches tr.row-play { border: 2px solid var(--go); background: var(--go-soft); }
+    .matches td { border: 0 !important; padding: 0 !important; background: transparent; }
+    .matches td.info { grid-column: span 2; order: 1; text-align: right; }
+    .matches td.title { grid-column: span 4; min-width: 0; margin-bottom: .35rem; }
+    /* Tri polja u redu (1 X 2), golovi ispod po dva; bez nerešenog 1 i 2 dele red */
+    .matches td.price { order: 2; grid-column: span 2; width: auto; min-width: 0; border-radius: .5rem; padding: .4rem .3rem !important; background: var(--ground); white-space: normal; }
+    .matches td.price:nth-child(n + 6), .matches tr:has(> .price:nth-child(4).unused) > .price { grid-column: span 3; }
+    .matches td.price::before { content: attr(data-label); display: block; font-weight: 700; margin-bottom: .15rem; }
+    .matches td.price.unused { display: none; }
+    .matches td[colspan] { grid-column: 1 / -1; }
+    .matches .oc { min-width: 0; }
+}
+/* Posle pravila za telefon, da filter uvek pobedi */
+.matches tr.hide { display: none; }
+@media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }

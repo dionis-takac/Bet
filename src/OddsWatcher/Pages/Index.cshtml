@@ -45,43 +45,45 @@ else if (Model.Pulse.LastError is string err)
                  where Model.MarkOf(r, market, c.Sel) == IndexModel.Mark.Play
                  select (Row: r, Market: market, c.Sel)).ToList();
 }
-<div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-2 gap-md-4">
-    <div><span class="dot" style="background: @dot"></span> <b>@status</b></div>
+<div class="status">
+    <div><span class="dot" style="background: @dot"></span><b>@status</b></div>
     <div class="small text-muted" title="Poslednje stvarno preuzimanje kvota (PulseScore, MaxBet ili Starbet); u noćnoj pauzi se ne menja">Provereno: @Local(Model.LastFetchUtc)</div>
-    <div class="small text-muted">Pozivi ovog meseca: @Model.PulseCalls / @Model.S.PulseMonthlyCalls</div>
-    <form method="post" class="d-flex gap-2 ms-md-auto">
+    <div class="small text-muted">Pozivi ovog meseca: @Model.PulseCalls.ToString("#,0") / @Model.S.PulseMonthlyCalls.ToString("#,0")<span class="meter" aria-hidden="true"><i style="width: @(Math.Clamp(Model.PulseCalls * 100 / Math.Max(1, Model.S.PulseMonthlyCalls), 0, 100))%"></i></span></div>
+    <form method="post" class="d-flex gap-2">
         <button asp-page-handler="RunNow" class="btn btn-sm btn-primary">Proveri sada</button>
         <button asp-page-handler="TogglePause" class="btn btn-sm btn-outline-secondary">@(Model.S.Paused ? "Nastavi" : "Pauziraj")</button>
     </form>
-</div></div>
+</div>
 
-<h5>Igraj sada</h5>
+<div class="head sec"><h2>Igraj sada</h2></div>
 @if (plays.Count == 0)
 {
-    <div class="card mb-4"><div class="card-body text-muted">Trenutno nema kvote za igru. Kad se pojavi, stiže ti poruka na Telegram.</div></div>
+    <div class="empty">Trenutno nema kvote za igru. Kad se pojavi, stiže ti poruka na Telegram.</div>
 }
 else
 {
-    <div class="row g-3 mb-4">
+    <div class="row g-3">
     @foreach (var x in plays)
     {
         var m = x.Row.Match;
         <div class="col-md-6 col-xl-4"><div class="play-card">
-            <div class="small">@x.Row.Sport.Icon @x.Row.League</div>
-            <div class="fw-semibold">@m.HomeTeam – @m.AwayTeam</div>
-            <div class="small mb-2">Počinje u @x.Row.KickoffLocal.ToString("HH:mm") <b data-kick="@Kick(m)"></b></div>
-            <div class="small">@(x.Market == x.Row.Sport.WinnerMarket ? x.Row.Sport.WinnerLabel : AlertService.MarketLabel(x.Market))</div>
-            <div class="pick">@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})") · @x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
-            <div>@PulseScoreService.BookName(x.Row.Domestic[x.Market + x.Sel].Bookmaker) je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote.</div>
-            <div>Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
+            <div class="soft">@x.Row.Sport.Icon @x.Row.League</div>
+            <div class="match">@m.HomeTeam – @m.AwayTeam</div>
+            <div class="soft">Počinje u @x.Row.KickoffLocal.ToString("HH:mm"), <b data-kick="@Kick(m)"></b></div>
+            <div class="pick">
+                <div><div class="soft">@(x.Market == x.Row.Sport.WinnerMarket ? x.Row.Sport.WinnerLabel : AlertService.MarketLabel(x.Market))</div>
+                <strong>@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})")</strong></div>
+                <div class="price">@x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
+            </div>
+            <div class="rule">@PulseScoreService.BookName(x.Row.Domestic[x.Market + x.Sel].Bookmaker) je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote. Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
         </div></div>
     }
     </div>
 }
 </div>
 
-<h5>Mečevi u narednih @Model.S.LookaheadHours h</h5>
-<div class="d-flex flex-wrap gap-2 mb-2">
+<div class="head sec mb-3"><h2>Mečevi u narednih @Model.S.LookaheadHours h</h2></div>
+<div class="d-flex flex-wrap gap-2 mb-2 match-filters">
     <select id="f-sport" class="form-select form-select-sm w-auto" aria-label="Sport">
         <option value="">Svi sportovi</option>
         @foreach (var sp in Sport.All) { <option value="@sp.Path">@sp.Icon @sp.Name</option> }
@@ -93,7 +95,7 @@ else
     </select>
     <select id="f-drop" class="form-select form-select-sm w-auto" aria-label="Pad Pinnacle kvote">
         <option value="">Sve promene</option>
-        <option value="1">📉 Samo pad Pinnacle bar @ValueSignals.BigDropPct.ToString("0.#")%</option>
+        <option value="1">Samo pad Pinnacle bar @ValueSignals.BigDropPct.ToString("0.#")%</option>
     </select>
     <input id="f-text" type="search" class="form-control form-control-sm" style="max-width: 16rem" placeholder="Traži tim ili ligu" aria-label="Traži tim ili ligu" />
 </div>
@@ -102,16 +104,16 @@ else
     <div class="mt-2">U svakom polju je red po kladionici: <b>Pin</b> (Pinnacle), <span class="oc-moz"><b class="oc-l">Moz</b></span> (Mozzart, narandžasto), <span class="oc-max"><b class="oc-l">Max</b></span> (MaxBet, plavo) i <span class="oc-star"><b class="oc-l">Star</b></span> (Starbet, ružičasto). Najveća domaća kvota ima ceo red u boji svoje kladionice. Ispod je plus za Mozzart (po njemu ide alarm) i „od …“, najmanja Mozzart kvota po kojoj se igra. <span class="ev ev-oc-max">MB +6%</span> ili <span class="ev ev-oc-star">SB +6%</span> znači da je MaxBet ili Starbet bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, što se samo beleži u njegovu evidenciju. Precrtana kvota nije u poslednjem preuzimanju i ne poredi se.</div>
     <div class="mt-1"><span class="cell-play px-2 rounded">✔ IGRAJ</span> bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad fer kvote, kao za alarm; najviše jedna igra po meču.</div>
     <div class="mt-1"><span class="cell-early px-2 rounded">rano</span> isto, ali do meča ima više od @Model.S.AlertWindowHours h.</div>
-    <div class="mt-1"><span class="tag-drop">📉 −7.2%</span> Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete; takav meč ima oznaku i pored imena.</div>
+    <div class="mt-1"><span class="tag-drop">↓ 7.2%</span> Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete; takav meč ima oznaku i pored imena.</div>
     <div class="mt-1"><span class="ev" style="@PlusStyle(1)">+1%</span> <span class="ev" style="@PlusStyle(6)">+6%</span> <span class="ev" style="@PlusStyle(12)">+12%</span> jača boja znači veći plus.</div>
     <div class="mt-1">Kvote se redovno osvežavaju tek u poslednjih @Model.S.AlertWindowHours h pre meča; pre toga mogu da budu stare. Strana se sama osvežava.</div>
 </details>
 <div id="none" class="text-muted mb-3" hidden>Nijedan meč ne odgovara filteru.</div>
-<div class="table-responsive">
-<table class="table table-sm table-hover bg-white matches">
-    <thead class="table-light">
+<div class="matches-wrap">
+<table class="table table-hover matches">
+    <thead>
         <tr>
-            <th>Vreme</th><th>Liga</th><th>Meč</th>
+            <th>Vreme</th><th>Meč</th>
             @foreach (var c in IndexModel.Columns) { <th class="text-center">@c.Label</th> }
         </tr>
     </thead>
@@ -122,18 +124,17 @@ else
         var best = IndexModel.Columns.Max(c => r.Ev(c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market, c.Sel)) ?? -100m;
         var maxDrop = r.MaxDrop();
         <tr class="@(play ? "row-play" : "")" data-sport="@r.Sport.Path" data-drop="@(maxDrop >= ValueSignals.BigDropPct ? "1" : "")" data-ev="@best.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-text="@($"{r.Match.HomeTeam} {r.Match.AwayTeam} {r.League}")">
-            <td class="odds info">@r.KickoffLocal.ToString("dd.MM HH:mm") <span class="small text-muted d-md-block" data-kick="@Kick(r.Match)"></span></td>
-            <td class="small info">@r.Sport.Icon @r.League</td>
-            <td class="title">@r.Match.HomeTeam – @r.Match.AwayTeam
-                @if (maxDrop >= ValueSignals.BigDropPct) { <span class="tag-drop" title="Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% na nekom ishodu">📉 pad @maxDrop.ToString("0.0")%</span> }
+            <td class="odds info"><span class="time">@r.KickoffLocal.ToString("HH:mm")</span> <span class="small text-muted">@r.KickoffLocal.ToString("dd.MM.")</span><span class="small text-muted d-block" data-kick="@Kick(r.Match)"></span></td>
+            <td class="title"><span class="league">@r.Sport.Icon @r.League</span><span class="team">@r.Match.HomeTeam – @r.Match.AwayTeam</span>
+                @if (maxDrop >= ValueSignals.BigDropPct) { <span class="tag-drop" title="Pinnacle kvota je pala bar @ValueSignals.BigDropPct.ToString("0.#")% na nekom ishodu">↓ pad @maxDrop.ToString("0.0")%</span> }
             </td>
             @foreach (var c in IndexModel.Columns)
             {
                 var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
                 var key = market + c.Sel;
                 var mark = Model.MarkOf(r, market, c.Sel);
-                // Ishod koji sport nema (X i golovi u košarci i tenisu) ostaje prazan, a ishod bez ijedne kvote ima samo crticu.
-                var unused = !r.Sport.ThreeWay && (c.Sel == "X" || c.Market != WatcherEngine.Market1X2);
+                // Ishod koji sport nema (X u košarci i tenisu, golovi svuda osim u fudbalu) ostaje prazan, a ishod bez ijedne kvote ima samo crticu.
+                var unused = !r.Sport.ThreeWay && c.Sel == "X" || c.Market != WatcherEngine.Market1X2 && r.Sport != Sport.Football;
                 var any = r.Sharp.ContainsKey(key) || r.Books.Values.Any(b => b.ContainsKey(key));
                 <td data-label="@c.Label" class="odds text-center small price @(unused ? "unused" : "") @(mark switch { IndexModel.Mark.Play => "cell-play", IndexModel.Mark.Early => "cell-early", _ => "" })">
                     @if (unused) { }
@@ -166,7 +167,7 @@ else
                         </div>
                         <div class="oc-foot">
                             @* Plus je za Mozzart, jer samo on ide u alarm; MaxBet i Starbet dobijaju oznaku u svojoj boji kad bi po istom pravilu išli u evidenciju. *@
-                            @if (r.Ev(market, c.Sel) is { } e) { <span class="ev hint" title="Mozzart prema fer kvoti" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
+                            @if (r.Ev(market, c.Sel) is { } e) { <span class="ev hint @(e > 0 ? "" : "ev-minus")" title="Mozzart prema fer kvoti" style="@(e > 0 ? PlusStyle(e) : null)">@e.ToString("+0.0;-0.0;0.0")%</span> }
                             @foreach (var tb in PulseScoreService.TrackedKeys)
                             {
                                 if (r.EvOf(tb, market, c.Sel) is { } tev && tev >= Model.S.MinDomesticEvPct)
@@ -177,7 +178,7 @@ else
                             }
                             @if (min is not null) { <span class="min">od @min.Value.ToString("0.00")</span> }
                             @if (stale) { <span class="min hint" title="Jedna kladionica više ne nudi ovaj ishod, pa kvote ne mogu da se porede.&#10;Vreme poslednje provere vidiš prelaskom preko kvote.">zastarelo</span> }
-                            @if (p is not null && ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">📉 −@ValueSignals.DropPct(p).ToString("0.0")%</span> }
+                            @if (p is not null && ValueSignals.BigDrop(p)) { <span class="tag-drop" title="Pinnacle: @p.OpeningPrice.ToString("0.00") → @p.Price.ToString("0.00")">↓ @ValueSignals.DropPct(p).ToString("0.0")%</span> }
                         </div>
                         @if (mark == IndexModel.Mark.Play) { <div class="tag-play">✔ IGRAJ</div> }
                         @if (mark == IndexModel.Mark.Early) { <div class="tag-early">rano</div> }
@@ -188,7 +189,7 @@ else
     }
     @if (Model.Rows.Count == 0)
     {
-        <tr><td colspan="8" class="text-muted">Još nema mečeva. Kvote se preuzimaju automatski (ili klikni „Proveri sada“).</td></tr>
+        <tr><td colspan="7" class="text-muted">Još nema mečeva. Kvote se preuzimaju automatski (ili klikni „Proveri sada“).</td></tr>
     }
     </tbody>
 </table>

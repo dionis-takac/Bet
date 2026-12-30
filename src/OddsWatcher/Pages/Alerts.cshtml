@@ -13,9 +13,10 @@
                       select new { a, m }).Take(300).ToListAsync();
 }
 
-<h5>Poslati alarmi</h5>
-<table class="table table-sm table-hover bg-white stack">
-    <thead class="table-light">
+<div class="head"><h1>Poslati alarmi</h1></div>
+<div class="panel">
+<table class="table table-hover stack">
+    <thead>
         <tr><th>Poslato</th><th>Meč</th><th>Početak</th><th>Ishod</th><th>Uslov</th><th>Pinnacle</th><th>Promena</th><th>Domaća</th><th>Telegram</th></tr>
     </thead>
     <tbody>
@@ -23,14 +24,14 @@
     {
         <tr>
             <td data-label="Poslato" class="odds">@TimeHelper.ToLocal(r.a.SentUtc, tz).ToString("dd.MM HH:mm")</td>
-            <td class="stack-title">@(r.m is null ? r.a.MatchId : $"{r.m.HomeTeam} – {r.m.AwayTeam}")</td>
+            <td class="stack-title team">@(r.m is null ? r.a.MatchId : $"{r.m.HomeTeam} – {r.m.AwayTeam}")</td>
             <td data-label="Početak" class="odds">@(r.m is null ? "" : TimeHelper.ToLocal(r.m.CommenceTimeUtc, tz).ToString("dd.MM HH:mm"))</td>
             <td data-label="Ishod"><span>@AlertService.MarketLabel(r.a.Market): <b>@AlertService.SelectionLabel(r.a.Market, r.a.Selection)</b></span></td>
             <td data-label="Uslov">@(r.a.ThresholdPct == 0 ? "iznad fer" : "pad " + r.a.ThresholdPct + "%")</td>
             <td data-label="Pinnacle" class="odds">@r.a.ReferencePrice.ToString("0.00") → @r.a.SharpPrice.ToString("0.00")</td>
             <td data-label="Promena" class="odds @(r.a.ChangePct < 0 ? "down" : "up")">@r.a.ChangePct.ToString("+0.0;-0.0")%</td>
             <td data-label="Domaća" class="odds">@(r.a.DomesticPrice?.ToString("0.00") ?? "–") <span class="small text-muted">@PulseScoreService.BookName(r.a.DomesticBookmaker)</span></td>
-            <td data-label="Telegram">@(r.a.Delivered ? "✔ stiglo" : "✖ nije poslato")</td>
+            <td data-label="Telegram"><span class="result @(r.a.Delivered ? "won" : "lost")">@(r.a.Delivered ? "Stiglo" : "Nije poslato")</span></td>
         </tr>
     }
     @if (rows.Count == 0)
@@ -39,3 +40,4 @@
     }
     </tbody>
 </table>
+</div>

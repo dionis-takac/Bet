@@ -31,16 +31,33 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     [BindProperty(SupportsGet = true)] public decimal? FerOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? FerDo { get; set; }
     [BindProperty(SupportsGet = true)] public string? Liga { get; set; }
+    /// <summary>Deo imena tima ili lige.</summary>
+    [BindProperty(SupportsGet = true)] public string? Tim { get; set; }
+    /// <summary>Pinnacle kvota u trenutku pronalaska.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? PinOd { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? PinDo { get; set; }
+
+    // Filteri po onome što se zna tek posle meča važe samo za tabelu: zbirna zarada „samo dobitnih“ ne bi značila ništa.
+    /// <summary>"dobitna", "gubitna", "ceka", "ponistena" ili "izbacena".</summary>
+    [BindProperty(SupportsGet = true)] public string? Rez { get; set; }
+    /// <summary>Prednost prema završnoj fer kvoti, u %.</summary>
+    [BindProperty(SupportsGet = true)] public decimal? ZavOd { get; set; }
+    [BindProperty(SupportsGet = true)] public decimal? ZavDo { get; set; }
+    /// <summary>Kolona po kojoj se ređa tabela (SortKeys); minus ispred znači opadajuće. Prazno: najnoviji prvo.</summary>
+    [BindProperty(SupportsGet = true)] public string? Sort { get; set; }
+
     /// <summary>Tabela „Zabeleženi mečevi“: koliko po strani (15, 50 ili 100) i koja strana.</summary>
     [BindProperty(SupportsGet = true)] public int Prikaz { get; set; } = 15;
     [BindProperty(SupportsGet = true)] public int Strana { get; set; } = 1;
     public static readonly int[] PageSizes = [15, 50, 100];
-    public int PageCount => Math.Max(1, (Bets.Count + Prikaz - 1) / Prikaz);
-    public IEnumerable<ValueBet> PageBets => Bets.Skip((Strana - 1) * Prikaz).Take(Prikaz);
+    public int PageCount => Math.Max(1, (Table.Count + Prikaz - 1) / Prikaz);
+    public IEnumerable<ValueBet> PageBets => Table.Skip((Strana - 1) * Prikaz).Take(Prikaz);
 
     public AppSettings S { get; private set; } = new();
     public TimeZoneInfo Tz { get; private set; } = TimeZoneInfo.Local;
     public List<ValueBet> Bets { get; private set; } = [];
+    /// <summary>Opklade u tabeli: Bets uz filtere samo za tabelu, poređane po Sort.</summary>
+    public List<ValueBet> Table { get; private set; } = [];
     public int AllCount { get; private set; }
     public BetStats Total { get; private set; } = BetStats.From([]);
     public List<(string Title, List<(string Name, BetStats Stats)> Rows)> Groups { get; } = [];
@@ -58,7 +75,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     public List<(DateOnly Day, BetStats Stats, decimal Cumulative)> Days { get; } = [];
 
     public bool Filtered => Od is not null || Do is not null || !string.IsNullOrEmpty(Sport) || !string.IsNullOrEmpty(Ishod) || KvotaOd is not null || KvotaDo is not null
-                            || PromenaOd is not null || PromenaDo is not null || FerOd is not null || FerDo is not null || !string.IsNullOrEmpty(Liga);
+                            || PromenaOd is not null || PromenaDo is not null || FerOd is not null || FerDo is not null || !string.IsNullOrEmpty(Liga) || !string.IsNullOrWhiteSpace(Tim) || PinOd is not null || PinDo is not null;
 
     static readonly string[] DayNames = ["nedelja", "ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota"];
 
@@ -80,6 +97,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         Leagues = all.Select(b => b.League).Distinct().Order().ToList();
 
         Bets = all.Where(Matches).ToList();
+        Table = Sorted(Bets.Where(InTable)).ToList();
         if (!PageSizes.Contains(Prikaz)) Prikaz = PageSizes[0];
         Strana = Math.Clamp(Strana, 1, PageCount);
         Pending = Bets.Count(b => b.Result == BetResult.Pending && !b.Excluded);
@@ -113,6 +131,69 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         AddGroup("Po ligi", settled, b => (0, b.League));
     }
 
+    /// <summary>Bez obzira na velika slova i kvačice.</summary>
+    static bool Contains(string text, string part) => System.Globalization.CultureInfo.InvariantCulture.CompareInfo
+        .IndexOf(text, part, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+
+    /// <summary>Koliko je kvota bila iznad završne fer kvote, u %; null dok je nema.</summary>
+    public static decimal? VsClosing(ValueBet b) => b.ClosingFair is > 1m ? (b.DomesticPrice / b.ClosingFair.Value - 1m) * 100m : null;
+
+    bool InTable(ValueBet b)
+    {
+        if ((ZavOd is not null || ZavDo is not null) && VsClosing(b) is null) return false;
+        if (ZavOd is { } zo && VsClosing(b) < zo) return false;
+        if (ZavDo is { } zd && VsClosing(b) > zd) return false;
+        return Rez switch
+        {
+            "dobitna" => !b.Excluded && b.Result == BetResult.Won, "gubitna" => !b.Excluded && b.Result == BetResult.Lost,
+            "ceka" => !b.Excluded && b.Result == BetResult.Pending, "ponistena" => !b.Excluded && b.Result == BetResult.Void,
+            "izbacena" => b.Excluded, _ => true,
+        };
+    }
+
+    static readonly Dictionary<string, Func<ValueBet, object?>> SortKeys = new()
+    {
+        ["pocetak"] = b => b.CommenceTimeUtc, ["mec"] = b => b.HomeTeam, ["ishod"] = OutcomeLabel, ["pinnacle"] = b => b.SharpPrice, ["promena"] = b => Change(b),
+        ["kvota"] = b => b.DomesticPrice, ["fer"] = b => b.EvPct, ["zavrsna"] = b => b.ClosingSharp, ["zavrsnafer"] = b => b.ClosingFair,
+        ["premazavrsnoj"] = b => VsClosing(b), ["rezultat"] = b => b.Result, ["zarada"] = b => b.Result is BetResult.Won or BetResult.Lost ? b.Profit : null,
+    };
+
+    /// <summary>Prazne vrednosti idu na kraj u oba smera; jednake ostaju po vremenu, najnovije prvo.</summary>
+    IEnumerable<ValueBet> Sorted(IEnumerable<ValueBet> bets)
+    {
+        if (Sort is null || !SortKeys.TryGetValue(Sort.TrimStart('-'), out var key)) return bets;
+        var order = bets.OrderBy(b => key(b) is null);
+        return Sort.StartsWith('-') ? order.ThenByDescending(key) : order.ThenBy(key);
+    }
+
+    /// <summary>Prvi klik ređa opadajuće (imena rastuće), drugi obrnuto, treći vraća podrazumevani redosled.</summary>
+    public string SortLink(string key)
+    {
+        var (a, b) = key is "mec" or "ishod" ? (key, "-" + key) : ("-" + key, key);
+        return Link(("Sort", Sort == a ? b : Sort == b ? null : a), ("Strana", null)) + "#meci";
+    }
+
+    /// <summary>Uključeni filteri za prikaz: naziv, parametri koje × briše i da li važe samo za tabelu.</summary>
+    public IEnumerable<(string Label, string[] Keys, bool TableOnly)> ActiveFilters()
+    {
+        static string N(decimal? v) => v?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        static string Range(string od, string to) => od == "" ? $"do {to}" : to == "" ? $"od {od}" : $"{od} do {to}";
+        if (Od is not null || Do is not null) yield return (Range(Od?.ToString("dd.MM.yyyy") ?? "", Do?.ToString("dd.MM.yyyy") ?? ""), ["Od", "Do"], false);
+        if (!string.IsNullOrWhiteSpace(Tim)) yield return ($"„{Tim.Trim()}“", ["Tim"], false);
+        if (!string.IsNullOrEmpty(Sport)) yield return (Services.Sport.All.FirstOrDefault(s => s.Path == Sport)?.Name ?? Sport, ["Sport"], false);
+        if (!string.IsNullOrEmpty(Liga)) yield return (Liga, ["Liga"], false);
+        if (!string.IsNullOrEmpty(Ishod)) yield return ("Ishod " + (Outcomes.FirstOrDefault(o => o.Value == Ishod).Label ?? Ishod), ["Ishod"], false);
+        if (PinOd is not null || PinDo is not null) yield return ("Pinnacle " + Range(N(PinOd), N(PinDo)), ["PinOd", "PinDo"], false);
+        if (PromenaOd is not null || PromenaDo is not null) yield return ($"Promena {Range(N(PromenaOd), N(PromenaDo))} %", ["PromenaOd", "PromenaDo"], false);
+        if (KvotaOd is not null || KvotaDo is not null) yield return ("Kvota " + Range(N(KvotaOd), N(KvotaDo)), ["KvotaOd", "KvotaDo"], false);
+        if (FerOd is not null || FerDo is not null) yield return ($"Iznad fer {Range(N(FerOd), N(FerDo))} %", ["FerOd", "FerDo"], false);
+        if (ZavOd is not null || ZavDo is not null) yield return ($"Prema završnoj {Range(N(ZavOd), N(ZavDo))} %", ["ZavOd", "ZavDo"], true);
+        if (Results.FirstOrDefault(r => r.Value == Rez) is { Label: { } l }) yield return (l, ["Rez"], true);
+    }
+
+    public static readonly (string Value, string Label)[] Results =
+        [("dobitna", "Dobitne"), ("gubitna", "Gubitne"), ("ceka", "Na čekanju"), ("ponistena", "Poništene"), ("izbacena", "Izbačene")];
+
     bool Matches(ValueBet b)
     {
         var day = DateOnly.FromDateTime(Local(b.CommenceTimeUtc));
@@ -128,6 +209,9 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         if (FerOd is { } fo && b.EvPct < fo) return false;
         if (FerDo is { } fd && b.EvPct > fd) return false;
         if (!string.IsNullOrEmpty(Liga) && b.League != Liga) return false;
+        if (PinOd is { } pio && b.SharpPrice < pio) return false;
+        if (PinDo is { } pid && b.SharpPrice > pid) return false;
+        if (!string.IsNullOrWhiteSpace(Tim) && !Contains($"{b.HomeTeam} {b.AwayTeam} {b.League}", Tim.Trim())) return false;
         return true;
     }
 
