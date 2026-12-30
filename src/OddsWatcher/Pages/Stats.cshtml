@@ -303,7 +303,7 @@ else
             <td data-label="Ishod"><b>@AlertService.SelectionLabel(b.Market, b.Selection)</b></td>
             <td data-label="Pinnacle" class="odds text-end">@b.OpeningPrice.ToString("0.00") → @b.SharpPrice.ToString("0.00")</td>
             <td data-label="Promena" class="odds text-end">@((-b.DropPct).ToString("+0.0;-0.0;0.0"))%</td>
-            <td data-label="@PulseScoreService.BookName(b.DomesticBookmaker)" class="odds text-end"><b>@b.DomesticPrice.ToString("0.00")</b></td>
+            <td data-label="@PulseScoreService.BookName(b.DomesticBookmaker)" class="odds text-end"><b class="hint" title="@Model.OddsNow[b.Id]" data-odds="@(b.Result == BetResult.Pending ? b.Id : null)">@b.DomesticPrice.ToString("0.00")</b></td>
             <td data-label="Iznad fer" class="odds text-end" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")</td>
             <td data-label="Završna" class="odds text-end">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
             <td data-label="Završna fer" class="odds text-end">@(b.ClosingFair?.ToString("0.00") ?? "–")</td>
@@ -447,6 +447,22 @@ else
                 if (t) c.dataset.started = '1';
                 c.classList.toggle('live', !!t?.live);
             }
+        } catch { }
+    }, 60000);
+})();
+
+// Trenutna kvota u opisu uz kvotu kladionice: na minut, za opklade na čekanju.
+(() => {
+    const cells = [...document.querySelectorAll('[data-odds]')];
+    if (cells.length === 0) return;
+    const url = '?handler=Odds&' + cells.map(c => 'id=' + c.dataset.odds).join('&');
+    setInterval(async () => {
+        if (document.hidden) return;
+        try {
+            const r = await fetch(url, { cache: 'no-store' });
+            if (!r.ok) return;
+            const odds = await r.json();
+            for (const c of cells) if (odds[c.dataset.odds]) c.title = odds[c.dataset.odds];
         } catch { }
     }, 60000);
 })();

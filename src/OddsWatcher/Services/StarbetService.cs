@@ -48,10 +48,11 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
     /// <summary>Kvote iz poslednje zbirne ponude po meču, za proveru da li se meč promenio.</summary>
     readonly ConcurrentDictionary<string, string> _regular = new();
 
-    bool Valid(string id, out decimal[]? winner)
+    bool Valid(string id, out decimal[]? winner, out DateTime fetched)
     {
-        winner = null;
+        (winner, fetched) = (null, default);
         if (!_winners.TryGetValue(id, out var c)) return false;
+        fetched = c.FetchedUtc;
         var age = Now - c.FetchedUtc;
         if (age >= WinnerMax || age >= WinnerFresh && _regular.GetValueOrDefault(id) != c.Regular) return false;
         winner = c.Winner;
@@ -82,14 +83,15 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
                 // „Domaćin : Gost“; ponuda pobednika takmičenja i igrača nema ovakav naziv ili Pinnacle meč za uparivanje.
                 if (p.PN?.Split(" : ", 2) is not [var home, var away]) continue;
                 decimal? P(int tid) => p.T?.FirstOrDefault(t => t.TID == tid)?.K;
+                DateTime fetched = default;
                 var winner = sport == Sport.Basketball ? null : All((sport.ThreeWay ? ThreeWay : TwoWay).Select(P).ToArray());
                 if (sport == Sport.Basketball)
                 {
                     _regular[p.PID.ToString()] = string.Join("|", RegularCodes.Select(P));
-                    if (Valid(p.PID.ToString(), out var w)) winner = w;
+                    if (Valid(p.PID.ToString(), out var w, out var at)) (winner, fetched) = (w, at);
                 }
                 list.Add(new FeedMatch(p.PID.ToString(), sport, p.LN ?? l.LN ?? "", home.Trim(), away.Trim(), p.DI.UtcDateTime,
-                    winner, sport == Sport.Football ? All(GoalCodes.Select(P).ToArray()) : null));
+                    winner, sport == Sport.Football ? All(GoalCodes.Select(P).ToArray()) : null) { FetchedUtc = fetched });
             }
         return list;
     }
@@ -137,11 +139,11 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
     public override async Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct, bool anyHour = false)
     {
         if (m.Sport != Sport.Basketball || m.Winner is not null || !Enabled || !(InHours || anyHour) || Now < BlockedUntilUtc) return m;
-        if (Valid(m.Id, out var cached)) return m with { Winner = cached };
+        if (Valid(m.Id, out var cached, out var at)) return m with { Winner = cached, FetchedUtc = at };
         await _winnerLock.WaitAsync(ct);
         try
         {
-            if (Valid(m.Id, out cached)) return m with { Winner = cached };
+            if (Valid(m.Id, out cached, out at)) return m with { Winner = cached, FetchedUtc = at };
             await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(800, 2500)), ct); // ne u rafalu
             var games = await PostAsync<List<Game>>("GetTipoviV2", new { PairId = long.Parse(m.Id) }, ct);
             var tips = games.SelectMany(g => g.T ?? []).ToList();
@@ -152,7 +154,7 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
                 _winners.TryRemove(old, out _);
                 _regular.TryRemove(old, out _);
             }
-            return m with { Winner = winner };
+            return m with { Winner = winner, FetchedUtc = Now };
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

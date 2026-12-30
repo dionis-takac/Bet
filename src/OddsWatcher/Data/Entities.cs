@@ -39,7 +39,10 @@ public class OddsCurrent
     public DateTime OpeningUtc { get; set; }
     public decimal Price { get; set; }
     public DateTime UpdatedUtc { get; set; }
+    /// <summary>Preuzimanje u kom je ishod poslednji put bio u ponudi; isto za sve kladionice tog kruga, jer se po njemu porede.</summary>
     public DateTime LastSeenUtc { get; set; }
+    /// <summary>Kad je kvota stvarno preuzeta sa kladionice (ponuda MaxBet-a i Starbet-a može biti starija od kruga); null za redove iz ranije verzije.</summary>
+    public DateTime? FetchedUtc { get; set; }
 }
 
 /// <summary>Istorija promena kvota (upisuje se samo kad se kvota promeni).</summary>

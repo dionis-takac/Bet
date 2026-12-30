@@ -185,6 +185,12 @@ h3 { font-size: .95rem; font-weight: 650; margin: 0 0 .5rem; }
 .small-log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; max-height: 300px; overflow: auto; border-radius: .5rem; }
 .save-bar { position: sticky; bottom: 0; z-index: 1020; padding: .9rem 0; background: linear-gradient(transparent, var(--ground) 35%); }
 
+/* Tabela opklada: dugi naslovi u dva reda, a dugmad uvek uz desnu ivicu, i kad tabela ne staje pa se pomera u stranu */
+@media (min-width: 768px) {
+    .bets thead th { white-space: normal; line-height: 1.2; }
+    .bets tr > :last-child:not([colspan]) { position: sticky; right: 0; background: var(--surface); }
+    .bets thead tr > :last-child { z-index: 2; }
+}
 @media (min-width: 992px) { .verdicts { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 1199.98px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
 

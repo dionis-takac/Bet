@@ -6,7 +6,11 @@ namespace OddsWatcher.Services;
 /// <summary>Meč sa dodatne kladionice, sa kvotama koje projekat poredi.</summary>
 /// <param name="Winner">Konačni ishod redom kao kod Pinnacle-a (1, X, 2 ili 1, 2), po pravilu iz Sport.WinnerLabel; null ako nije ponuđen.</param>
 /// <param name="Goals">0-2 i 3+ gola (fudbal, granica 2.5); null ako nije ponuđeno.</param>
-public record FeedMatch(string Id, Sport Sport, string League, string Home, string Away, DateTime KickoffUtc, decimal[]? Winner, decimal[]? Goals);
+public record FeedMatch(string Id, Sport Sport, string League, string Home, string Away, DateTime KickoffUtc, decimal[]? Winner, decimal[]? Goals)
+{
+    /// <summary>Kad su kvote preuzete sa sajta; DownloadAsync ga popunjava samo ako je neka kvota iz ranijeg preuzimanja.</summary>
+    public DateTime FetchedUtc { get; init; }
+}
 
 /// <summary>Rezultat meča sa sajta kladionice: Final je rezultat za opkladu (po istom pravilu kao LiveScore) kad je meč završen, a Live trenutni dok traje.</summary>
 /// <param name="Start">Početak, UTC.</param>
@@ -108,7 +112,8 @@ public abstract class OddsFeed(IConfiguration config, SettingsCache settings, Ti
     {
         try
         {
-            var matches = await DownloadAsync(sport, ct);
+            var now = Now; // pre preuzimanja, da kvota ne izgleda svežije nego što jeste
+            var matches = (await DownloadAsync(sport, ct)).Select(m => m.FetchedUtc == default ? m with { FetchedUtc = now } : m).ToList();
             _latest[sport] = new Snapshot(Now, matches);
             LastSuccessUtc = Now;
             LastError = null;

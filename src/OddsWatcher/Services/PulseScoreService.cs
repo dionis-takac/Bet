@@ -315,10 +315,10 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             m.LastSeenUtc = now;
 
             var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == sport.SharpBook || DomesticKeys.Contains(o.Bookmaker))).ToListAsync(ct);
-            changes += Store(db, existing, m.Id, sport.SharpBook, Prices(sport, sharp, s, now), now);
-            if (mozzart is not null) changes += Store(db, existing, m.Id, MozzartKey, Prices(sport, mozzart, s, now), now);
+            changes += Store(db, existing, m.Id, sport.SharpBook, Prices(sport, sharp, s, now), now, Now);
+            if (mozzart is not null) changes += Store(db, existing, m.Id, MozzartKey, Prices(sport, mozzart, s, now), now, Now);
             // Ponuda dodatnih kladionica je iz poslednjeg preuzimanja (najviše FeedMaxAge stara) i važi kao viđena sada, zajedno sa Pinnacle kvotom.
-            foreach (var (feed, x) in extra) changes += Store(db, existing, m.Id, feed.Key, OddsFeed.Prices(sport, x, s), now);
+            foreach (var (feed, x) in extra) changes += Store(db, existing, m.Id, feed.Key, OddsFeed.Prices(sport, x, s), now, x.FetchedUtc);
         }
         await db.SaveChangesAsync(ct);
         return changes;
@@ -338,7 +338,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     }
 
     static int Store(AppDbContext db, List<OddsCurrent> existing, string matchId, string book,
-        IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> prices, DateTime now)
+        IEnumerable<(string Market, string Sel, decimal? Point, decimal Price)> prices, DateTime now, DateTime fetched)
     {
         var changes = 0;
         foreach (var (market, sel, point, price) in prices)
@@ -347,6 +347,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             if (cur is null)
                 db.OddsCurrent.Add(cur = new OddsCurrent { MatchId = matchId, Bookmaker = book, Market = market, Selection = sel, OpeningPrice = price, OpeningUtc = now });
             cur.LastSeenUtc = now;
+            cur.FetchedUtc = fetched;
             cur.Point = point;
             if (cur.Price == price) continue;
             cur.Price = price;

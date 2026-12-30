@@ -100,6 +100,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         Table = Sorted(Bets.Where(InTable)).ToList();
         if (!PageSizes.Contains(Prikaz)) Prikaz = PageSizes[0];
         Strana = Math.Clamp(Strana, 1, PageCount);
+        OddsNow = await OddsNowAsync(db, PageBets.ToList(), ct);
         Pending = Bets.Count(b => b.Result == BetResult.Pending && !b.Excluded);
 
         var settled = Bets.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList();
@@ -129,6 +130,40 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         AddGroup("Po danu u nedelji", settled, b => Local(b.CommenceTimeUtc).DayOfWeek is var d ? (((int)d + 6) % 7, DayNames[(int)d]) : default);
         AddGroup("Po satu početka", settled, b => Local(b.CommenceTimeUtc).Hour / 3 is var h ? (h, $"{h * 3:00}–{h * 3 + 2:00} h") : default);
         AddGroup("Po ligi", settled, b => (0, b.League));
+    }
+
+    /// <summary>Opis uz kvotu kladionice (na prelaz mišem) za opklade na ovoj strani tabele.</summary>
+    public Dictionary<long, string> OddsNow { get; private set; } = [];
+
+    /// <summary>Kvota starija od ovoga više se ne prikazuje kao trenutna: preuzimanje kasni ili kladionica više ne nudi ishod.</summary>
+    static readonly TimeSpan CurrentFor = TimeSpan.FromMinutes(20);
+
+    /// <summary>Poslednja preuzeta kvota iste kladionice za isti ishod, sa vremenom preuzimanja. Mečevi se brišu posle 3 dana, pa starije opklade nemaju podatak.</summary>
+    async Task<Dictionary<long, string>> OddsNowAsync(AppDbContext db, List<ValueBet> bets, CancellationToken ct)
+    {
+        var ids = bets.Select(b => b.MatchId).Distinct().ToList();
+        var odds = (await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct))
+            .ToDictionary(o => (o.MatchId, o.Bookmaker, o.Market, o.Selection));
+        var now = DateTime.UtcNow;
+        return bets.ToDictionary(b => b.Id, b =>
+        {
+            var found = $"Pri pronalasku: {b.DomesticPrice:0.00} ({Local(b.FoundUtc):dd.MM HH:mm})";
+            // Druga granica golova je druga opklada, pa njena kvota ne sme da se poredi.
+            if (!odds.TryGetValue((b.MatchId, b.DomesticBookmaker, b.Market, b.Selection), out var o) || o.Point != b.Point)
+                return $"Trenutna kvota nije dostupna\n{found}";
+            var label = b.CommenceTimeUtc <= now ? "Poslednja kvota pre početka" : now - o.LastSeenUtc <= CurrentFor ? "Trenutna kvota" : "Poslednja poznata kvota";
+            return $"{label}: {o.Price:0.00}\nPreuzeto: {Local(o.FetchedUtc ?? o.LastSeenUtc):dd.MM HH:mm}\n{found}";
+        });
+    }
+
+    /// <summary>Isti opisi za opklade koje su već na strani: osvežavaju se na minut, bez ponovnog učitavanja.</summary>
+    public async Task<IActionResult> OnGetOddsAsync(long[] id, CancellationToken ct)
+    {
+        id = id.Take(PageSizes[^1]).ToArray();
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        Tz = TimeHelper.Zone((await db.Settings.AsNoTracking().SingleAsync(ct)).TimeZoneId);
+        var bets = await db.ValueBets.AsNoTracking().Where(b => id.Contains(b.Id)).ToListAsync(ct);
+        return new JsonResult(await OddsNowAsync(db, bets, ct));
     }
 
     /// <summary>Bez obzira na velika slova i kvačice.</summary>
