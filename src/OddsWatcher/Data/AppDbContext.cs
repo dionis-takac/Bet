@@ -37,7 +37,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<AlertSent>().Property(x => x.ChangePct).HasPrecision(6, 2);
 
         b.Entity<ValueBet>().HasIndex(x => new { x.MatchId, x.Market, x.Selection, x.Kind }).IsUnique();
-        foreach (var p in new[] { nameof(ValueBet.OpeningPrice), nameof(ValueBet.SharpPrice), nameof(ValueBet.DomesticPrice), nameof(ValueBet.FairPrice), nameof(ValueBet.ClosingSharp), nameof(ValueBet.ClosingFair), nameof(ValueBet.ClosingFairPower),
+        foreach (var p in new[] { nameof(ValueBet.OpeningPrice), nameof(ValueBet.SharpPrice), nameof(ValueBet.DomesticPrice), nameof(ValueBet.FairPrice), nameof(ValueBet.ClosingSharp), nameof(ValueBet.ClosingFair), nameof(ValueBet.ClosingFairPower), nameof(ValueBet.ClosingFairShin),
                      nameof(ValueBet.Price5), nameof(ValueBet.Price10), nameof(ValueBet.Price15), nameof(ValueBet.Price30) })
             b.Entity<ValueBet>().Property(p).HasPrecision(8, 3);
         foreach (var p in new[] { nameof(ValueBet.Point), nameof(ValueBet.DropPct), nameof(ValueBet.EdgePct), nameof(ValueBet.AboveMinPct) })

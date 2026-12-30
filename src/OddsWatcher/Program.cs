@@ -170,6 +170,9 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('ValueBets', 'ClosingFairPower') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairPower] decimal(8,3) NULL;
 
+        IF COL_LENGTH('ValueBets', 'ClosingFairShin') IS NULL
+        ALTER TABLE [ValueBets] ADD [ClosingFairShin] decimal(8,3) NULL;
+
         IF COL_LENGTH('ValueBets', 'Kind') IS NULL
         ALTER TABLE [ValueBets] ADD [Kind] int NOT NULL DEFAULT 0;
         """);

@@ -32,6 +32,9 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     public IReadOnlyList<ValueSignal> Early { get; private set; } = [];
     /// <summary>Kladionice koje se samo prate (PulseScoreService.TrackedKeys), po istom pravilu kao alarm, ali samo za evidenciju (bez Telegram poruke).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<ValueSignal>> Tracked { get; private set; } = new Dictionary<string, IReadOnlyList<ValueSignal>>();
+    /// <summary>Najbolja domaća kvota bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin, odnosno power metodu; samo evidencija, Fair je fer kvota po tom metodu.</summary>
+    public IReadOnlyList<ValueSignal> Shin { get; private set; } = [];
+    public IReadOnlyList<ValueSignal> Power { get; private set; } = [];
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
@@ -47,6 +50,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         Current = [];
         Early = [];
         Tracked = new Dictionary<string, IReadOnlyList<ValueSignal>>();
+        Shin = [];
+        Power = [];
         Waiting = 0;
         if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) 
         {
@@ -67,6 +72,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var held = new List<ValueSignal>();
         var early = new List<ValueSignal>();
         var tracked = new List<ValueSignal>();
+        var shinList = new List<ValueSignal>();
+        var powerList = new List<ValueSignal>();
         foreach (var g in rows.GroupBy(x => (x.o.MatchId, x.o.Market)))
         {
             var m = g.First().m;
@@ -78,6 +85,17 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
             {
                 if (FairPrice(sharp, o.Selection, o.Market) is not decimal fair) continue;
                 if (fair < o.Price) continue; // zbir ispod 100%: kvote su uhvaćene usred promene
+                var inWindow = m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours);
+                foreach (var (fairBy, list, tag) in new[] { (ShinFair(sharp, o.Selection, o.Market), shinList, ":shin"), (PowerFair(sharp, o.Selection, o.Market), powerList, ":power") })
+                    foreach (var book in PulseScoreService.DomesticKeys)
+                    {
+                        if (fairBy is not decimal f || g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o is not { } d) continue;
+                        var evBy = (d.Price / f - 1m) * 100m;
+                        if (evBy < s.MinDomesticEvPct) continue;
+                        var k = (o.MatchId, o.Market, o.Selection, book + tag);
+                        var from = since[k] = _since.TryGetValue(k, out var t0) ? t0 : at;
+                        if (inWindow && at - from >= TimeSpan.FromMinutes(s.HoldMinutes)) list.Add(new ValueSignal(o, d, m, f, evBy, from));
+                    }
                 foreach (var book in PulseScoreService.DomesticKeys)
                 {
                     var dom = g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o;
@@ -100,6 +118,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         Current = held;
         Early = early;
         Tracked = tracked.GroupBy(x => x.Domestic.Bookmaker).ToDictionary(g => g.Key, g => (IReadOnlyList<ValueSignal>)g.ToList());
+        Shin = shinList;
+        Power = powerList;
         Waiting = since.Keys.Count(k => k.Item4 == PulseScoreService.MozzartKey) - held.Count;
     }
 
@@ -127,6 +147,30 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         }
         return Math.Round((decimal)(1 / Math.Pow(q[index], (lo + hi) / 2)), 3);
     }
+
+    /// <summary>
+    /// Fer kvota po Shin metodu: deo uplata z dolazi od „insajdera“, pa je p = (√(z² + 4(1−z)q²/S) − z) / (2(1−z)), q = 1/kvota, S = Σq,
+    /// sa z tako da je Σp = 1. Marža ide više na autsajdera nego ravnomerno, a manje nego po power metodu; samo za statistiku.
+    /// </summary>
+    public static decimal? ShinFair(IReadOnlyList<decimal> prices, int index)
+    {
+        if (prices.Count < 2 || prices.Any(p => p <= 1m) || index < 0 || index >= prices.Count) return null;
+        var q = prices.Select(p => 1.0 / (double)p).ToArray();
+        var sum = q.Sum();
+        if (sum <= 1) return prices[index]; // bez marže nema šta da se skida
+        double P(double z, double x) => (Math.Sqrt(z * z + 4 * (1 - z) * x * x / sum) - z) / (2 * (1 - z));
+        double lo = 0, hi = 0.5;
+        for (var i = 0; i < 60; i++)
+        {
+            var z = (lo + hi) / 2;
+            if (q.Sum(x => P(z, x)) > 1) lo = z; else hi = z;
+        }
+        return Math.Round((decimal)(1 / P((lo + hi) / 2, q[index])), 3);
+    }
+
+    public static decimal? ShinFair(List<OddsCurrent> market, string selection, string marketKey) =>
+        market.Count < (marketKey == WatcherEngine.Market1X2 ? 3 : 2) ? null
+            : ShinFair(market.Select(m => m.Price).ToList(), market.FindIndex(m => m.Selection == selection));
 
     public static decimal? PowerFair(List<OddsCurrent> market, string selection, string marketKey) =>
         market.Count < (marketKey == WatcherEngine.Market1X2 ? 3 : 2) ? null

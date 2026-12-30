@@ -78,7 +78,8 @@ public class AlertSent
 }
 
 /// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma), ili MaxBet/Starbet po pravilu alarma, samo za evidenciju.</summary>
-public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3 }
+/// <remarks>Shin i Power: najbolja domaća kvota (Mozzart, MaxBet, Starbet) bar MinDomesticEvPct iznad Pinnacle fer kvote po tom metodu, samo evidencija.</remarks>
+public enum BetKind { Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3, Shin = 4, Power = 5 }
 
 public static class BetKinds
 {
@@ -154,6 +155,8 @@ public class ValueBet
     public decimal? ClosingFair { get; set; }
     /// <summary>Ista završna kvota bez marže po power metodu: veći deo marže ide na autsajdera, pa je fer kvota za njega viša nego ravnomerno.</summary>
     public decimal? ClosingFairPower { get; set; }
+    /// <summary>Ista završna kvota bez marže po Shin metodu (marža srazmerna „insajderskom“ delu uplata; više na autsajdera, manje nego power).</summary>
+    public decimal? ClosingFairShin { get; set; }
     public int? HomeScore { get; set; }
     public int? AwayScore { get; set; }
     public BetResult Result { get; set; }

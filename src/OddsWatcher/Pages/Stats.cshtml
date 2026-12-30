@@ -14,7 +14,7 @@
     // Kladionica čije su opklade na ovoj kartici: Mozzart za alarm i rano, inače ona čija je evidencija.
     var active = Model.ActiveFilters().ToList();
     string[] allKeys = [.. active.SelectMany(a => a.Keys)];
-    var bookName = BetKinds.Book(Model.Vrsta) is { } tb ? PulseScoreService.BookName(tb) : "Mozzart";
+    var bookName = BetKinds.Book(Model.Vrsta) is { } tb ? PulseScoreService.BookName(tb) : Model.Vrsta is BetKind.Shin or BetKind.Power ? "Domaća" : "Mozzart";
 }
 
 <div class="head">
@@ -25,6 +25,8 @@
         <a class="@(Model.Vrsta == BetKind.Early ? "active" : "")" title="@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma" href="@Model.Link(("Vrsta", "Early"), ("Ishod", null))">Mozzart rano</a>
         <a class="@(Model.Vrsta == BetKind.MaxBet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "MaxBet"), ("Ishod", null))">MaxBet</a>
         <a class="@(Model.Vrsta == BetKind.Starbet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "Starbet"), ("Ishod", null))">Starbet</a>
+        <a class="@(Model.Vrsta == BetKind.Shin ? "active" : "")" title="Najbolja domaća kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po Shin metodu; evidencija, bez alarma" href="@Model.Link(("Vrsta", "Shin"), ("Ishod", null))">Shin</a>
+        <a class="@(Model.Vrsta == BetKind.Power ? "active" : "")" title="Najbolja domaća kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po power metodu; evidencija, bez alarma" href="@Model.Link(("Vrsta", "Power"), ("Ishod", null))">Power</a>
     </nav>
 </div>
 
@@ -56,6 +58,10 @@
     @if (Model.Vrsta == BetKind.Early)
     {
         <text>Beleži se kad je Mozzart kvota bar @Model.S.EarlyMinEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže), između @Model.S.EarlyWindowHours h i @Model.S.AlertWindowHours h pre meča. <b>Za ovo ne stiže Telegram poruka.</b> @(Model.S.EarlyStats ? "" : "Trenutno je isključeno.")</text>
+    }
+    else if (Model.Vrsta is BetKind.Shin or BetKind.Power)
+    {
+        <text>Beleži se kad je najveća domaća kvota (Mozzart, MaxBet ili Starbet) bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po <b>@(Model.Vrsta == BetKind.Shin ? "Shin" : "power")</b> metodu, u poslednjih @Model.S.AlertWindowHours h pre meča, najviše jedna po meču. Ti metodi skidaju veći deo marže sa autsajdera, pa su stroži kod visokih kvota. <b>Za ovo ne stiže Telegram poruka.</b> „Iznad fer“ je po istom metodu.</text>
     }
     else if (BetKinds.Book(Model.Vrsta) is not null)
     {
@@ -122,6 +128,11 @@ else
             <div class="k">Prednost prema završnoj (power)</div>
             <div class="v @Color(t.ClosingPowerPct ?? 0)">@(t.ClosingPowerPct is double pc ? Pct(pc) : "–")</div>
             <div class="n">@(t.ClosingPowerMarginPct is double pcm ? $"Moguće odstupanje: ±{pcm:0.0}% · " : "")Marža se skida više sa autsajdera; strože kod visokih kvota.</div>
+        </div>
+        <div class="kpi" title="Ista mera, marža se skida po Shin metodu: više sa autsajdera nego ravnomerno, a manje nego power. Kod Pinnacle-a je obično najbliži stvarnim ishodima.">
+            <div class="k">Prednost prema završnoj (Shin)</div>
+            <div class="v @Color(t.ClosingShinPct ?? 0)">@(t.ClosingShinPct is double sc ? Pct(sc) : "–")</div>
+            <div class="n">@(t.ClosingShinMarginPct is double scm ? $"Moguće odstupanje: ±{scm:0.0}% · " : "")Između ravnomernog i power; obično najbliže stvarnim ishodima.</div>
         </div>
         <div class="kpi minor">
             <div class="k">Očekivano po fer kvoti</div>
