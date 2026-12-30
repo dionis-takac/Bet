@@ -25,6 +25,7 @@
 <form method="get" class="card card-body mb-3 py-2" id="filters">
     <input type="hidden" name="Vrsta" value="@Model.Vrsta" />
     <input type="hidden" name="Ulog" value="@ulog" />
+    <input type="hidden" name="Prikaz" value="@Model.Prikaz" />
     <div class="row g-2 align-items-end small">
         <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-od">Od dana</label><input id="f-od" type="date" name="Od" value="@Model.Od?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
         <div class="col-6 col-md-2"><label class="form-label mb-0" for="f-do">Do dana</label><input id="f-do" type="date" name="Do" value="@Model.Do?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
@@ -227,10 +228,10 @@ else
 <div class="table-responsive">
 <table class="table table-sm table-hover bg-white stack">
     <thead class="table-light">
-        <tr><th>Početak</th><th>Liga</th><th>Meč</th><th>Ishod</th><th>Pinnacle</th><th>Promena</th><th>@bookName</th><th>Iznad fer</th><th>Završna</th><th>Rezultat</th><th class="text-end">Zarada</th><th></th></tr>
+        <tr><th>Početak</th><th>Liga</th><th>Meč</th><th>Ishod</th><th>Pinnacle</th><th>Promena</th><th>@bookName</th><th>Iznad fer</th><th>Završna</th><th title="Koliko je domaća kvota bila veća od završne Pinnacle kvote (sa maržom): (domaća / završna − 1) × 100">Prema završnoj</th><th>Rezultat</th><th class="text-end">Zarada</th><th></th></tr>
     </thead>
     <tbody>
-    @foreach (var b in Model.Bets.Take(500))
+    @foreach (var b in Model.PageBets)
     {
         <tr id="o@(b.Id)" class="@(b.Excluded ? "text-decoration-line-through opacity-50" : "")">
             <td data-label="Početak" class="odds" title="Pronađeno: @Local(b.FoundUtc)">@Local(b.CommenceTimeUtc)</td>
@@ -242,6 +243,8 @@ else
             <td data-label="@PulseScoreService.BookName(b.DomesticBookmaker)" class="odds"><b>@b.DomesticPrice.ToString("0.00")</b></td>
             <td data-label="Iznad fer" class="odds" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")</td>
             <td data-label="Završna" class="odds">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
+            @{ decimal? vsClosing = b.ClosingSharp is > 1m ? (b.DomesticPrice / b.ClosingSharp.Value - 1m) * 100m : null; }
+            <td data-label="Prema završnoj" class="odds @(vsClosing > 0 ? "up" : vsClosing < 0 ? "down" : "")" title="@PulseScoreService.BookName(b.DomesticBookmaker) @b.DomesticPrice.ToString("0.00") prema završnoj Pinnacle kvoti @(b.ClosingSharp?.ToString("0.00") ?? "–") (sa maržom)">@(vsClosing is { } vc ? vc.ToString("+0.0;-0.0;0.0") + "%" : "–")</td>
             <td data-label="Rezultat">@if (b.Result == BetResult.Pending) { <span data-live="@b.MatchId" data-started="@(Model.Live(b.MatchId) is null ? null : "1")" class="@(Model.Live(b.MatchId) is { Live: true } ? "live" : "")">@(Model.Live(b.MatchId)?.Text ?? "Čeka")</span> } else { <text>@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", _ => "Poništena" })@(b.HomeScore is null ? "" : $" ({b.HomeScore}:{b.AwayScore})")</text> }</td>
             <td data-label="Zarada" class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
             <td class="text-nowrap stack-actions">
@@ -270,10 +273,31 @@ else
     }
     @if (Model.Bets.Count == 0)
     {
-        <tr><td colspan="12" class="text-muted">Još ništa nije zabeleženo.</td></tr>
+        <tr><td colspan="13" class="text-muted">Još ništa nije zabeleženo.</td></tr>
     }
     </tbody>
 </table>
+</div>
+@{ var first = Model.Bets.Count == 0 ? 0 : (Model.Strana - 1) * Model.Prikaz + 1; var last = Math.Min(Model.Strana * Model.Prikaz, Model.Bets.Count); }
+<div class="d-flex flex-wrap align-items-center gap-2 small mb-4">
+    <span class="text-muted">@first–@last od @Model.Bets.Count</span>
+    <span class="ms-md-3">Prikaz:</span>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Broj mečeva po strani">
+        @foreach (var n in StatsModel.PageSizes) { <a class="btn @(Model.Prikaz == n ? "btn-secondary" : "btn-outline-secondary")" href="@Model.Link(("Prikaz", n.ToString()), ("Strana", null))">@n</a> }
+    </div>
+    @if (Model.PageCount > 1)
+    {
+        <nav class="ms-md-auto" aria-label="Strane"><ul class="pagination pagination-sm mb-0">
+            <li class="page-item @(Model.Strana == 1 ? "disabled" : "")"><a class="page-link" href="@Model.Link(("Strana", (Model.Strana - 1).ToString()))" aria-label="Prethodna">‹</a></li>
+            @foreach (var p in Enumerable.Range(1, Model.PageCount).Where(p => p == 1 || p == Model.PageCount || Math.Abs(p - Model.Strana) <= 2))
+            {
+                if (p == Model.PageCount && Model.Strana + 3 < Model.PageCount) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+                <li class="page-item @(p == Model.Strana ? "active" : "")"><a class="page-link" href="@Model.Link(("Strana", p.ToString()))">@p</a></li>
+                if (p == 1 && Model.Strana - 3 > 1) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+            }
+            <li class="page-item @(Model.Strana == Model.PageCount ? "disabled" : "")"><a class="page-link" href="@Model.Link(("Strana", (Model.Strana + 1).ToString()))" aria-label="Sledeća">›</a></li>
+        </ul></nav>
+    }
 </div>
 
 @section Scripts {

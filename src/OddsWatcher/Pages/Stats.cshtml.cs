@@ -31,6 +31,12 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     [BindProperty(SupportsGet = true)] public decimal? FerOd { get; set; }
     [BindProperty(SupportsGet = true)] public decimal? FerDo { get; set; }
     [BindProperty(SupportsGet = true)] public string? Liga { get; set; }
+    /// <summary>Tabela „Zabeleženi mečevi“: koliko po strani (15, 50 ili 100) i koja strana.</summary>
+    [BindProperty(SupportsGet = true)] public int Prikaz { get; set; } = 15;
+    [BindProperty(SupportsGet = true)] public int Strana { get; set; } = 1;
+    public static readonly int[] PageSizes = [15, 50, 100];
+    public int PageCount => Math.Max(1, (Bets.Count + Prikaz - 1) / Prikaz);
+    public IEnumerable<ValueBet> PageBets => Bets.Skip((Strana - 1) * Prikaz).Take(Prikaz);
 
     public AppSettings S { get; private set; } = new();
     public TimeZoneInfo Tz { get; private set; } = TimeZoneInfo.Local;
@@ -74,6 +80,8 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         Leagues = all.Select(b => b.League).Distinct().Order().ToList();
 
         Bets = all.Where(Matches).ToList();
+        if (!PageSizes.Contains(Prikaz)) Prikaz = PageSizes[0];
+        Strana = Math.Clamp(Strana, 1, PageCount);
         Pending = Bets.Count(b => b.Result == BetResult.Pending && !b.Excluded);
 
         var settled = Bets.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList();
