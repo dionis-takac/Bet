@@ -140,6 +140,15 @@ public class ValueBet
     /// <summary>Trajanje nije praćeno uživo, nego naknadno procenjeno iz istorije kvota (opklade pre 30.12.2026).</summary>
     public bool AboveEstimated { get; set; }
     public double? AboveMinutes => (AboveUntilUtc - AboveSinceUtc)?.TotalMinutes;
+    /// <summary>
+    /// Kvota iste kladionice 5, 10, 15 i 30 min posle pronalaska, za pitanje „šta ako se odigra kasnije“. Null ako je meč do tada počeo ili kvota nije poznata.
+    /// Upisuje se jednom, posle početka meča (DelayDone), jer se istorija kvota briše posle 30 dana.
+    /// </summary>
+    public decimal? Price5 { get; set; }
+    public decimal? Price10 { get; set; }
+    public decimal? Price15 { get; set; }
+    public decimal? Price30 { get; set; }
+    public bool DelayDone { get; set; }
     /// <summary>Poslednja Pinnacle kvota pre početka i ista bez marže.</summary>
     public decimal? ClosingSharp { get; set; }
     public decimal? ClosingFair { get; set; }

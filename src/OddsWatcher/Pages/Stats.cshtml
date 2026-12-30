@@ -177,6 +177,30 @@ else
     </div>
     </details>
 
+    @if (Model.Delayed.Count > 0)
+    {
+    <details class="fold">
+    <summary>Ako se odigra kasnije</summary>
+    <div class="small text-muted mb-2">Iste opklade po kvoti koju je kladionica imala 5, 10, 15 ili 30 min posle pronalaska, i kad je već pala. Poredi „kasnije“ i „odmah“ u istom redu: mečevi koji su do tada počeli su izostavljeni, pa redovi nemaju iste opklade.
+        „Završna“ je prednost prema završnoj Pinnacle fer kvoti i pouzdanija je od zarade. Kvote se preuzimaju na oko @Model.S.PollIntervalMinutes min, pa su vremena približna.</div>
+    <div class="panel">
+    <table class="table table-sm">
+        <thead><tr><th>Odigrano posle</th><th class="text-end">Opklada</th><th class="text-end">Kvota kasnije</th><th class="text-end">Kvota odmah</th><th class="text-end">Završna kasnije</th><th class="text-end">Završna odmah</th><th class="text-end">Na uloženo kasnije</th><th class="text-end">Na uloženo odmah</th></tr></thead>
+        <tbody>
+        @foreach (var (min, late, now) in Model.Delayed)
+        {
+            <tr><td>@min min</td><td class="odds text-end">@late.Count</td>
+                <td class="odds text-end">@late.AvgOdds.ToString("0.00")</td><td class="odds text-end">@now.AvgOdds.ToString("0.00")</td>
+                @foreach (var x in new[] { late, now }) { <td class="odds text-end @Color(x.ClosingPct ?? 0)">@(x.ClosingPct is double dc ? Pct(dc) : "–") <span class="text-muted small">±@((x.ClosingMarginPct ?? 0).ToString("0"))</span></td> }
+                @foreach (var x in new[] { late, now }) { <td class="odds text-end @Color(x.RoiPct)">@Pct(x.RoiPct) <span class="text-muted small">±@x.MarginPct.ToString("0")</span></td> }
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    </details>
+    }
+
     <details class="fold">
     <summary>Detaljno: po sportu, ishodu, kvoti, promeni, plusu, vremenu i ligi</summary>
     <div class="small text-muted mb-2">„Završna“ je prednost prema završnoj Pinnacle fer kvoti. Grupe sa malo opklada su skoro uvek sreća: gledaj odstupanje (±).</div>

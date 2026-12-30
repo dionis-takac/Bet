@@ -35,6 +35,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     {
         await RecordAsync(db, ct);
         await UpdateClosingAsync(db, ct);
+        await FillDelayedAsync(db, ct);
         var settled = await SettleAsync(db, ct);
         return FoundInCycle + settled == 0 ? "" : $"statistika: {FoundInCycle} novih, {settled} obračunato";
     }
@@ -111,7 +112,37 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
     }
 
     /// <summary>Samo obračun (rezultati su besplatni): i u noćnoj pauzi i kad je praćenje pauzirano.</summary>
-    public Task<int> SettleOnlyAsync(AppDbContext db, CancellationToken ct) => SettleAsync(db, ct);
+    public async Task<int> SettleOnlyAsync(AppDbContext db, CancellationToken ct)
+    {
+        await FillDelayedAsync(db, ct);
+        return await SettleAsync(db, ct);
+    }
+
+    /// <summary>Za mečeve koji su počeli upisuje kvotu 5, 10, 15 i 30 min posle pronalaska: poslednju promenu do tada iz istorije kvota.</summary>
+    async Task FillDelayedAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = Now;
+        var due = await db.ValueBets.Where(v => !v.DelayDone && v.CommenceTimeUtc <= now).ToListAsync(ct);
+        if (due.Count == 0) return;
+        var s = await db.Settings.AsNoTracking().SingleAsync(ct);
+        var tz = TimeHelper.Zone(s.TimeZoneId);
+        var ids = due.Select(v => v.MatchId).Distinct().ToList();
+        var history = (await db.OddsSnapshots.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct))
+            .ToLookup(o => (o.MatchId, o.Bookmaker, o.Market, o.Selection));
+        foreach (var v in due)
+        {
+            var prices = history[(v.MatchId, v.DomesticBookmaker, v.Market, v.Selection)].OrderBy(o => o.CapturedUtc).ThenBy(o => o.Id).ToList();
+            decimal? At(int minutes)
+            {
+                var t = v.FoundUtc.AddMinutes(minutes);
+                // U noćnoj pauzi se kvote ne preuzimaju, pa se ne zna kolika je bila.
+                if (t >= v.CommenceTimeUtc || TimeHelper.InHourRange(TimeHelper.ToLocal(t, tz).Hour, s.QuietFromHour, s.QuietToHour)) return null;
+                return prices.LastOrDefault(o => o.CapturedUtc <= t) is { } o && o.Point == v.Point ? o.Price : null; // druga granica golova je druga opklada
+            }
+            (v.Price5, v.Price10, v.Price15, v.Price30, v.DelayDone) = (At(5), At(10), At(15), At(30), true);
+        }
+        await db.SaveChangesAsync(ct);
+    }
 
     async Task<int> SettleAsync(AppDbContext db, CancellationToken ct)
     {
@@ -181,6 +212,10 @@ public record BetStats(int Count, int Won, decimal AvgOdds, decimal Profit, doub
         return new(n, bets.Count(b => b.Result == BetResult.Won), bets.Average(b => b.DomesticPrice), bets.Sum(b => b.Profit),
             mean ?? 0, margin ?? 0, closing, closingMargin, bets.Count(b => b.ClosingFair is > 1m), ev.Count > 0 ? ev.Average() : null);
     }
+
+    /// <summary>Iste opklade kao da su odigrane po drugoj kvoti.</summary>
+    public static BetStats FromAt(IEnumerable<(ValueBet Bet, decimal Price)> bets) =>
+        From(bets.Select(x => new ValueBet { DomesticPrice = x.Price, Result = x.Bet.Result, ClosingFair = x.Bet.ClosingFair, FairPrice = x.Bet.FairPrice }).ToList());
 
     /// <summary>Prosek i pola širine intervala od 95%.</summary>
     static (double? Mean, double? Margin) Interval(List<double> x)
