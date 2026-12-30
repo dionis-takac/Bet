@@ -161,6 +161,9 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('ValueBets', 'AboveSinceUtc') IS NULL
         ALTER TABLE [ValueBets] ADD [AboveSinceUtc] datetime2 NULL, [AboveUntilUtc] datetime2 NULL, [AboveEnded] bit NOT NULL DEFAULT 0;
 
+        IF COL_LENGTH('ValueBets', 'AboveMinPct') IS NULL
+        ALTER TABLE [ValueBets] ADD [AboveMinPct] decimal(6,2) NULL, [AboveEstimated] bit NOT NULL DEFAULT 0;
+
         IF COL_LENGTH('ValueBets', 'Kind') IS NULL
         ALTER TABLE [ValueBets] ADD [Kind] int NOT NULL DEFAULT 0;
         """);

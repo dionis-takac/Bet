@@ -180,9 +180,9 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     /// <summary>Koliko je kvota bila iznad završne fer kvote, u %; null dok je nema.</summary>
     public static decimal? VsClosing(ValueBet b) => b.ClosingFair is > 1m ? (b.DomesticPrice / b.ClosingFair.Value - 1m) * 100m : null;
 
-    /// <summary>Koliko dugo je kvota bila iznad granice: „bar 10 min“ (u koracima od 5); null ako nije praćeno.</summary>
+    /// <summary>Koliko dugo je kvota bila iznad granice: „bar 10 min“ (u koracima od 5), a „oko 10 min“ kad je procena; null ako nije praćeno.</summary>
     public static string? AboveLabel(ValueBet b) => b.AboveMinutes is not { } m ? null
-        : m >= 5 ? $"bar {(int)(m / 5) * 5} min" : b.AboveEnded || b.CommenceTimeUtc <= DateTime.UtcNow ? "ispod 5 min" : "prati se";
+        : m >= 5 ? $"{(b.AboveEstimated ? "oko" : "bar")} {(int)(m / 5) * 5} min" : b.AboveEnded || b.CommenceTimeUtc <= DateTime.UtcNow ? "ispod 5 min" : "prati se";
 
     bool InTable(ValueBet b)
     {

@@ -135,6 +135,10 @@ public class ValueBet
     public DateTime? AboveUntilUtc { get; set; }
     /// <summary>Kvota je u međuvremenu pala ispod granice (ili dugo nije proverena), pa se trajanje više ne produžava.</summary>
     public bool AboveEnded { get; set; }
+    /// <summary>Granica (MinDomesticEvPct) u trenutku pronalaska; trajanje se do kraja meri po njoj, i kad se podešavanje promeni.</summary>
+    public decimal? AboveMinPct { get; set; }
+    /// <summary>Trajanje nije praćeno uživo, nego naknadno procenjeno iz istorije kvota (opklade pre 30.12.2026).</summary>
+    public bool AboveEstimated { get; set; }
     public double? AboveMinutes => (AboveUntilUtc - AboveSinceUtc)?.TotalMinutes;
     /// <summary>Poslednja Pinnacle kvota pre početka i ista bez marže.</summary>
     public decimal? ClosingSharp { get; set; }

@@ -61,7 +61,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
                 HomeTeam = m.HomeTeam, AwayTeam = m.AwayTeam, CommenceTimeUtc = m.CommenceTimeUtc,
                 Market = o.Market, Selection = o.Selection, Point = o.Point, Kind = kind, FoundUtc = Now,
                 OpeningPrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = d.Price, DomesticBookmaker = d.Bookmaker, FairPrice = x.Fair,
-                AboveSinceUtc = x.EvPct >= minEv ? x.SinceUtc : null, AboveUntilUtc = x.EvPct >= minEv ? Later(x.SinceUtc, SeenUtc(d)) : null,
+                AboveSinceUtc = x.EvPct >= minEv ? x.SinceUtc : null, AboveUntilUtc = x.EvPct >= minEv ? Later(x.SinceUtc, SeenUtc(d)) : null, AboveMinPct = x.EvPct >= minEv ? minEv : null,
                 DropPct = Math.Round((1m - o.Price / o.OpeningPrice) * 100m, 2), EdgePct = Math.Round((d.Price / o.Price - 1m) * 100m, 2),
             });
             FoundInCycle++;
@@ -105,7 +105,7 @@ public class ValueBetService(ResultsService results, ValueSignals signals, Watch
             x.v.ClosingFair = ValueSignals.FairPrice(market, x.v.Selection, x.v.Market);
             var dom = await db.OddsCurrent.FirstOrDefaultAsync(d => d.MatchId == x.v.MatchId && d.Market == x.v.Market && d.Selection == x.v.Selection
                                                                    && d.Bookmaker == x.v.DomesticBookmaker, ct);
-            TrackAbove(x.v, o, dom, x.v.ClosingFair, minEv);
+            TrackAbove(x.v, o, dom, x.v.ClosingFair, x.v.AboveMinPct ?? minEv);
         }
         await db.SaveChangesAsync(ct);
     }
