@@ -53,7 +53,7 @@ Poruka stiže najviše jednom po meču, za ishod koji je najviše iznad fer kvot
 ## Statistika
 
 Stranica „Statistika“ pokazuje da li bi se igra isplatila, bez pravog novca. Svaki ishod se beleži jednom, po istom pravilu kao alarm.
-Posebna kartica „Rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10% iznad fer, od 3 h do 1 h pre meča. Kvote za to se uzimaju na oko 15 min i troše dodatne pozive, u okviru istog ograničenja strana; isključuje se u Podešavanjima.
+Posebna kartica „Mozzart rano“ prati drugo pravilo, bez alarma: podrazumevano bar 10% iznad fer, od 3 h do 1 h pre meča. Kvote za to se uzimaju na oko 15 min i troše dodatne pozive, u okviru istog ograničenja strana; isključuje se u Podešavanjima.
 Konačni rezultati se uzimaju sa LiveScore-a (`ResultsService`), besplatno i bez ključa: jedan zahtev po sportu i danu, od 1 h i 50 min posle početka, pa na 15 min dok meč ne završi. Ne troše PulseScore pozive.
 Za fudbal važi rezultat posle 90 minuta, za hokej posle 60 minuta, a za košarku sa produžecima. Meč koji se ne nađe ni posle 24 h se poništava.
 Ta adresa nije zvanično dokumentovana: ako prestane da radi, opklade ostaju na čekanju, a alarmi rade i dalje.
