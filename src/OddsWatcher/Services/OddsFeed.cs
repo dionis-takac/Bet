@@ -100,8 +100,9 @@ public abstract class OddsFeed(IConfiguration config, SettingsCache settings, Ti
     /// <summary>
     /// Dopuna za mečeve koji su upareni sa Pinnacle-om, kad zbirna ponuda nema sve (Starbet: pobednik košarke sa produžecima).
     /// Zove se samo za njih, da ne ide po jedan zahtev za svaki meč iz ponude.
+    /// anyHour: kao u FreshOrFetchAsync, „Proveri sada“ važi i u noćnoj pauzi.
     /// </summary>
-    public virtual Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct) => Task.FromResult(m);
+    public virtual Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct, bool anyHour = false) => Task.FromResult(m);
 
     async Task<List<FeedMatch>> FetchCoreAsync(Sport sport, CancellationToken ct)
     {

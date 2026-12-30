@@ -151,7 +151,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
                 pairs = sharp.Events.Where(e => moz.ContainsKey(e) || other.Any(o => o.Pairs.ContainsKey(e)))
                     .Select(e => new Found(e, moz.GetValueOrDefault(e), other.Where(o => o.Pairs.ContainsKey(e)).ToDictionary(o => o.Feed, o => o.Pairs[e]))).ToList();
                 // Ponovo samo kad je nešto novo upareno (nova strana kvota)
-                changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add($"{p.Sharp.EventId}|{p.Mozzart?.EventId}|{string.Join(',', p.Extra.Values.Select(x => x.Id))}")).ToList(), started, ct);
+                changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add($"{p.Sharp.EventId}|{p.Mozzart?.EventId}|{string.Join(',', p.Extra.Values.Select(x => x.Id))}")).ToList(), started, force, ct);
                 await onPage(sport, started);
             }
 
@@ -285,7 +285,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     /// <summary>Pinnacle meč i isti meč kod domaćih kladionica; bar jedna od njih postoji.</summary>
     record Found(PsEvent Sharp, PsEvent? Mozzart, Dictionary<OddsFeed, FeedMatch> Extra);
 
-    async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, DateTime now, CancellationToken ct)
+    async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, DateTime now, bool anyHour, CancellationToken ct)
     {
         // Domaća kladionica kod koje je meč već počeo ili ima sasvim drugačije kvote (verovatno drugi meč) se izostavlja.
         var usable = new List<Found>();
@@ -297,7 +297,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             // Dopuna (posebni pozivi, npr. Starbet pobednik košarke) samo u poslednjih AlertWindowHours, jer se samo tada i beleži u evidenciju.
             var soon = p.Sharp.StartTime.ToUniversalTime() <= now.AddHours(s.AlertWindowHours);
             foreach (var (feed, x) in p.Extra.Where(e => e.Value.KickoffUtc > now))
-                if ((soon ? await feed.CompleteAsync(x, ct) : x) is var full && Plausible(sharpWinner, full.Winner)) extra[feed] = full;
+                if ((soon ? await feed.CompleteAsync(x, ct, anyHour) : x) is var full && Plausible(sharpWinner, full.Winner)) extra[feed] = full;
             if (mozzart is not null || extra.Count > 0) usable.Add(p with { Mozzart = mozzart, Extra = extra });
         }
         if (usable.Count == 0) return 0;

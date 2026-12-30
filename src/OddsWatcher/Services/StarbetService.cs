@@ -134,9 +134,9 @@ public class StarbetService(IHttpClientFactory httpFactory, IConfiguration confi
     }
 
     /// <summary>Pobednik košarke sa produžecima iz svih igara meča; ostali sportovi već imaju sve iz zbirne ponude.</summary>
-    public override async Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct)
+    public override async Task<FeedMatch> CompleteAsync(FeedMatch m, CancellationToken ct, bool anyHour = false)
     {
-        if (m.Sport != Sport.Basketball || m.Winner is not null || !Enabled || !InHours || Now < BlockedUntilUtc) return m;
+        if (m.Sport != Sport.Basketball || m.Winner is not null || !Enabled || !(InHours || anyHour) || Now < BlockedUntilUtc) return m;
         if (Valid(m.Id, out var cached)) return m with { Winner = cached };
         await _winnerLock.WaitAsync(ct);
         try
