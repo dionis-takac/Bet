@@ -85,7 +85,7 @@ else
         : cp - cm > 0 ? ("alert-success", $"Prednost prema završnoj kvoti je pouzdano u plusu ({Ci(cp, cm)}, {t.ClosingCount} opklada): kvote se uzimaju bolje od tržišta.")
         : cp + cm < 0 ? ("alert-danger", $"Prednost prema završnoj kvoti je pouzdano u minusu ({Ci(cp, cm)}, {t.ClosingCount} opklada).")
         : ("alert-warning", $"Prednost prema završnoj kvoti: {Ci(cp, cm)} na {t.ClosingCount} opklada, još nije pouzdana.");
-    <div class="calm-only alert alert-secondary small">Zarada je sakrivena (dugme gore desno). Gledaj prednost prema završnoj kvoti i broj opklada: zarada kod kvote oko @t.AvgOdds.ToString("0.0") skače i kad je igra dobra.</div>
+    <div class="calm-only alert alert-secondary small">Zarada i ishodi su sakriveni (dugme gore desno), a tabela mečeva pokazuje samo opklade na čekanju, bez rezultata. Gledaj prednost prema završnoj kvoti i broj opklada: zarada kod kvote oko @t.AvgOdds.ToString("0.0") skače i kad je igra dobra.</div>
     <div class="verdicts"><div class="alert money @css">@text</div>
     <div class="alert @clvCss">@clvText</div></div>
     <div class="kpis">
@@ -108,7 +108,7 @@ else
             <div class="v @Color(t.RoiPct)">@Pct(t.RoiPct)</div>
             <div class="n">Moguće odstupanje: ±@t.MarginPct.ToString("0.0")%</div>
         </div>
-        <div class="kpi">
+        <div class="kpi money">
             <div class="k">Dobijeno</div>
             <div class="v">@t.Won / @t.Count</div>
             <div class="n">Prosečna kvota: @t.AvgOdds.ToString("0.00") · na čekanju: @Model.Pending</div>
@@ -128,7 +128,7 @@ else
             <div class="v @(Model.MaxDrawdown > 0 ? "down" : "")">@Money(-Model.MaxDrawdown)</div>
             <div class="n">Koliko je zarada najviše pala od svog najvišeg nivoa.</div>
         </div>
-        <div class="kpi minor">
+        <div class="kpi minor money">
             <div class="k">Najduža serija gubitaka</div>
             <div class="v">@Model.LongestLosing</div>
             <div class="n">Uzastopno izgubljenih opklada. Za @t.Count opklada po kvoti oko @t.AvgOdds.ToString("0.00") očekuje se oko @Model.ExpectedLosingStreak i bez ikakvog problema.</div>
@@ -136,7 +136,7 @@ else
         <div class="kpi minor">
             <div class="k">Prosečno dnevno</div>
             <div class="v">@(Model.Days.Count > 0 ? (t.Count / (double)Model.Days.Count).ToString("0.0") : "–")</div>
-            <div class="n">opklada po danu sa opkladama (@Model.Days.Count dana) · u plusu @Model.Days.Count(d => d.Stats.Profit > 0) dana</div>
+            <div class="n">opklada po danu sa opkladama (@Model.Days.Count dana)<span class="money"> · u plusu @Model.Days.Count(d => d.Stats.Profit > 0) dana</span></div>
         </div>
     </div>
 
@@ -245,11 +245,11 @@ else
             <h3>@g.Title</h3>
             <div class="panel" style="@(g.Rows.Count > 12 ? "max-height: 420px" : "")">
             <table class="table table-sm">
-                <thead><tr><th></th><th class="text-end">Dobijeno</th><th class="text-end money">Zarada</th><th class="text-end money">Na uloženo</th><th class="text-end">Završna</th></tr></thead>
+                <thead><tr><th></th><th class="text-end money">Dobijeno</th><th class="text-end money">Zarada</th><th class="text-end money">Na uloženo</th><th class="text-end">Završna</th></tr></thead>
                 <tbody>
                 @foreach (var (name, st) in g.Rows)
                 {
-                    <tr><td>@name</td><td class="odds text-end">@st.Won / @st.Count</td><td class="odds text-end money @Color((double)st.Profit)">@Money(st.Profit)</td>
+                    <tr><td>@name</td><td class="odds text-end money">@st.Won / @st.Count</td><td class="odds text-end money @Color((double)st.Profit)">@Money(st.Profit)</td>
                         <td class="odds text-end money" title="Moguće odstupanje ±@st.MarginPct.ToString("0.0")%">@Pct(st.RoiPct) <span class="text-muted small">±@st.MarginPct.ToString("0")</span></td>
                         <td class="odds text-end @Color(st.ClosingPct ?? 0)">@(st.ClosingPct is double gc ? Pct(gc) : "–")</td></tr>
                 }
@@ -314,7 +314,7 @@ else
     <div class="status mb-3" id="zbir">
         <span class="money">Zarada <b class="@Color((double)sum.Profit)">@Money(sum.Profit)</b></span>
         <span class="money">Na uloženo <b class="@Color(sum.RoiPct)">@(sum.Count > 0 ? Pct(sum.RoiPct) : "–")</b>@if (sum.Count > 1) { <span class="text-muted small" title="Moguće odstupanje"> ±@sum.MarginPct.ToString("0")%</span> }</span>
-        <span>Dobijeno <b>@sum.Won / @sum.Count</b>@if (sum.Count > 0) { <span class="text-muted small"> (@((100.0 * sum.Won / sum.Count).ToString("0"))%)</span> }</span>
+        <span class="money">Dobijeno <b>@sum.Won / @sum.Count</b>@if (sum.Count > 0) { <span class="text-muted small"> (@((100.0 * sum.Won / sum.Count).ToString("0"))%)</span> }</span>
         <span>Prosečna kvota <b>@(sum.Count > 0 ? sum.AvgOdds.ToString("0.00") : "–")</b></span>
         <span>Prema završnoj <b class="@Color(sum.ClosingPct ?? 0)">@(sum.ClosingPct is double sc ? Pct(sc) : "–")</b></span>
         <span>Uloženo <b>@((sum.Count * Model.Ulog).ToString("#,0"))</b></span>
@@ -450,20 +450,16 @@ else
 
 @section Scripts {
 <script>
-// „Mirno“: zarada sakrivena; izbor se pamti u ovom pregledaču.
+// „Mirno“: zarada i ishodi sakriveni; izbor se pamti u ovom pregledaču.
 (() => {
+    // Kolačić, jer server tada izbacuje završene opklade iz tabele (i iz brojeva strana).
     const btn = document.getElementById('calm-toggle');
-    let calm = false;
-    try { calm = localStorage.getItem('statsCalm') === '1'; } catch { }
-    const apply = () => {
-        document.body.classList.toggle('calm', calm);
-        if (btn) btn.textContent = calm ? 'Prikaži zaradu' : 'Mirno: sakrij zaradu';
-    };
-    apply();
+    const calm = @(Model.Calm ? "true" : "false");
+    document.body.classList.toggle('calm', calm);
+    if (btn) btn.textContent = calm ? 'Prikaži zaradu i ishode' : 'Mirno: sakrij zaradu';
     btn?.addEventListener('click', () => {
-        calm = !calm;
-        try { localStorage.setItem('statsCalm', calm ? '1' : '0'); } catch { }
-        apply();
+        document.cookie = 'statsCalm=' + (calm ? '0' : '1') + '; path=/; max-age=31536000; samesite=lax';
+        location.reload();
     });
 })();
 

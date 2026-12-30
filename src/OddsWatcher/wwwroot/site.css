@@ -256,6 +256,7 @@ h3 { font-size: .95rem; font-weight: 650; margin: 0 0 .5rem; }
 @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
 
 /* Statistika „Mirno“: zarada sakrivena, ostaju broj opklada, kvote i prednost prema završnoj kvoti */
-body.calm .money, body.calm th[data-col="zarada"], body.calm td[data-label="Zarada"] { display: none !important; }
+body.calm .money, body.calm th[data-col="zarada"], body.calm td[data-label="Zarada"],
+body.calm th[data-col="rezultat"], body.calm td[data-label="Rezultat"] { display: none !important; }
 .calm-only { display: none; }
 body.calm .calm-only { display: block; }

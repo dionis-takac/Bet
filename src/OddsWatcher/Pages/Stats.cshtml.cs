@@ -60,6 +60,8 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     public List<ValueBet> Bets { get; private set; } = [];
     /// <summary>Opklade u tabeli: Bets uz filtere samo za tabelu, poređane po Sort.</summary>
     public List<ValueBet> Table { get; private set; } = [];
+    /// <summary>„Mirno“ (kolačić statsCalm): ništa ne otkriva ishod, a tabela ima samo opklade na čekanju.</summary>
+    public bool Calm => Request.Cookies["statsCalm"] == "1";
     /// <summary>Zbir završenih opklada iz tabele (sve strane), sa svim filterima, i onima koji važe samo za tabelu.</summary>
     public BetStats TableTotal { get; private set; } = BetStats.From([]);
     public int TablePending { get; private set; }
@@ -108,7 +110,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         Leagues = all.Select(b => b.League).Distinct().Order().ToList();
 
         Bets = all.Where(Matches).ToList();
-        Table = Sorted(Bets.Where(InTable)).ToList();
+        Table = Sorted(Bets.Where(InTable).Where(b => !Calm || b.Result == BetResult.Pending)).ToList();
         TableTotal = BetStats.From(Table.Where(b => !b.Excluded && b.Result is BetResult.Won or BetResult.Lost).ToList());
         TablePending = Table.Count(b => !b.Excluded && b.Result == BetResult.Pending);
         if (!PageSizes.Contains(Prikaz)) Prikaz = PageSizes[0];
