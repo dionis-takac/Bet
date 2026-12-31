@@ -26,15 +26,16 @@
         <a class="@(Model.Vrsta == BetKind.Early ? "active" : "")" title="@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma" href="@Model.Link(("Vrsta", "Early"), ("Ishod", null))">Mozzart rano</a>
         <a class="@(Model.Vrsta == BetKind.MaxBet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "MaxBet"), ("Ishod", null))">MaxBet</a>
         <a class="@(Model.Vrsta == BetKind.Starbet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "Starbet"), ("Ishod", null))">Starbet</a>
-        <a class="@(method == "Shin" ? "active" : "")" title="Kvota kladionice bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po Shin metodu; evidencija, bez alarma" href="@Model.Link(("Vrsta", BetKinds.Of("Shin", BetKinds.Book(Model.Vrsta) ?? PulseScoreService.MozzartKey).ToString()), ("Ishod", null))">Shin</a>
-        <a class="@(method == "Power" ? "active" : "")" title="Kvota kladionice bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po power metodu; evidencija, bez alarma" href="@Model.Link(("Vrsta", BetKinds.Of("Power", BetKinds.Book(Model.Vrsta) ?? PulseScoreService.MozzartKey).ToString()), ("Ishod", null))">Power</a>
     </nav>
-    @if (method is not null)
+</div>
+<div class="methods" role="group" aria-label="Liste po drugom računanju fer kvote">
+    @foreach (var (m, label) in new[] { ("Shin", "Shin"), ("Power", "power") })
     {
-        <nav class="seg" aria-label="Kladionica">
+        <nav class="seg" aria-label="@m, po kladionici" title="Kvota kladionice bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po @label metodu; evidencija, bez alarma">
+            <span class="seg-l">@m</span>
             @foreach (var bk in PulseScoreService.DomesticKeys)
             {
-                var kind = BetKinds.Of(method, bk);
+                var kind = BetKinds.Of(m, bk);
                 <a class="@(Model.Vrsta == kind ? "active" : "")" href="@Model.Link(("Vrsta", kind.ToString()), ("Ishod", null))">@PulseScoreService.BookName(bk)</a>
             }
         </nav>

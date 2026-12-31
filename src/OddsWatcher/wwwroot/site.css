@@ -142,6 +142,13 @@ h3 { font-size: .95rem; font-weight: 650; margin: 0 0 .5rem; }
 .seg a { padding: .4rem .9rem; border-radius: .5rem; text-decoration: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .seg a:hover { color: var(--ink); }
 .seg a.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(22 33 27 / .12); }
+/* Drugi red: Shin i Power, svaki sa svojim kladionicama */
+.methods { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem 1rem; margin: -.4rem 0 1rem; }
+.methods .seg { align-items: center; background: none; border: 1px solid #ccd4ce; font-size: .9rem; }
+.methods .seg-l { padding: 0 .7rem 0 .6rem; margin-right: .2rem; border-right: 1px solid #ccd4ce; color: var(--ink); font-weight: 700; }
+.methods .seg a { padding: .3rem .75rem; }
+.methods .seg a.active { background: var(--ink); color: #fff; }
+@media (max-width: 767.98px) { .methods { justify-content: flex-start; } .methods .seg-l { min-width: 4.2rem; } }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .chips a { padding: .3rem .8rem; border: 1px solid #ccd4ce; border-radius: 2rem; background: var(--surface); text-decoration: none; font-size: .875rem; font-weight: 550; }
 .chips a:hover { background: var(--soft); }
