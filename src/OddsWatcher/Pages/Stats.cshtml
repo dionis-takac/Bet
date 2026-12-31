@@ -16,6 +16,7 @@
     string[] allKeys = [.. active.SelectMany(a => a.Keys)];
     var bookName = BetKinds.Book(Model.Vrsta) is { } tb ? PulseScoreService.BookName(tb) : "Mozzart";
     var method = BetKinds.Method(Model.Vrsta);
+    var methodNote = method switch { "Shin" => " (Shin)", "Power" => " (power)", _ => "" };
 }
 
 <div class="head">
@@ -98,12 +99,12 @@ else
         : t.RoiPct + t.MarginPct < 0 && t.Count >= StatsModel.MinSample ? ("alert-danger", "Dosadašnji rezultat je u minusu i teško ga je objasniti samo lošom srećom.")
         : ("alert-warning", $"Rezultat je još u granicama slučajnosti: {t.Count} opklada, zarada na uloženo {Ci(t.RoiPct, t.MarginPct)}."
             + (needed is int nd && t.RoiPct > 0 && Math.Max(nd, StatsModel.MinSample) > t.Count ? $" Ako ovaj plus ostane isti, za pouzdan zaključak treba bar {Math.Max(nd, StatsModel.MinSample):#,0} opklada; veliki plus na malo opklada se obično smanji." : " Za pouzdan zaključak o zaradi obično treba bar 1.000 opklada.")
-            + " Raniji znak je prednost prema završnoj kvoti.");
-    var (clvCss, clvText) = t.ClosingPct is not double cp || t.ClosingMarginPct is not double cm || t.ClosingCount < 20 ? ("alert-secondary", "Prednost prema završnoj kvoti: premalo podataka.")
-        : cp - cm > 0 ? ("alert-success", $"Prednost prema završnoj kvoti je pouzdano u plusu ({Ci(cp, cm)}, {t.ClosingCount} opklada): kvote se uzimaju bolje od tržišta.")
-        : cp + cm < 0 ? ("alert-danger", $"Prednost prema završnoj kvoti je pouzdano u minusu ({Ci(cp, cm)}, {t.ClosingCount} opklada).")
-        : ("alert-warning", $"Prednost prema završnoj kvoti: {Ci(cp, cm)} na {t.ClosingCount} opklada, još nije pouzdana.");
-    <div class="calm-only alert alert-secondary small">Zarada i ishodi su sakriveni (dugme gore desno), a tabela mečeva pokazuje samo opklade na čekanju, bez rezultata. Gledaj prednost prema završnoj kvoti i broj opklada: zarada kod kvote oko @t.AvgOdds.ToString("0.0") skače i kad je igra dobra.</div>
+            + " Raniji znak je prednost prema završnoj fer kvoti.");
+    var (clvCss, clvText) = t.ClosingPct is not double cp || t.ClosingMarginPct is not double cm || t.ClosingCount < 20 ? ("alert-secondary", "Prednost prema završnoj fer kvoti: premalo podataka.")
+        : cp - cm > 0 ? ("alert-success", $"Prednost prema završnoj fer kvoti je pouzdano u plusu ({Ci(cp, cm)}, {t.ClosingCount} opklada): kvote se uzimaju bolje od tržišta.")
+        : cp + cm < 0 ? ("alert-danger", $"Prednost prema završnoj fer kvoti je pouzdano u minusu ({Ci(cp, cm)}, {t.ClosingCount} opklada).")
+        : ("alert-warning", $"Prednost prema završnoj fer kvoti: {Ci(cp, cm)} na {t.ClosingCount} opklada, još nije pouzdana.");
+    <div class="calm-only alert alert-secondary small">Zarada i ishodi su sakriveni (dugme gore desno), a tabela mečeva pokazuje samo opklade na čekanju, bez rezultata. Gledaj prednost prema završnoj fer kvoti i broj opklada: zarada kod kvote oko @t.AvgOdds.ToString("0.0") skače i kad je igra dobra.</div>
     <div class="verdicts"><div class="alert money @css">@text</div>
     <div class="alert @clvCss">@clvText</div></div>
     <div class="kpis">
@@ -131,18 +132,18 @@ else
             <div class="v">@t.Won / @t.Count</div>
             <div class="n">Prosečna kvota: @t.AvgOdds.ToString("0.00") · na čekanju: @Model.Pending</div>
         </div>
-        <div class="kpi">
-            <div class="k">Prednost prema završnoj kvoti</div>
+        <div class="kpi @(method is null ? "mine" : "")">
+            <div class="k">Prednost prema završnoj fer (ravnomerno)@if (method is null) { <span class="mine-l">ova lista</span> }</div>
             <div class="v @Color(t.ClosingPct ?? 0)">@(t.ClosingPct is double c ? Pct(c) : "–")</div>
-            <div class="n">@(t.ClosingMarginPct is double ccm ? $"Moguće odstupanje: ±{ccm:0.0}% · " : "")Prema poslednjoj Pinnacle kvoti bez marže.</div>
+            <div class="n">@(t.ClosingMarginPct is double ccm ? $"Moguće odstupanje: ±{ccm:0.0}% · " : "")<b>Završna fer</b> = poslednja Pinnacle kvota pre početka, bez marže (stoni tenis: bet365).</div>
         </div>
-        <div class="kpi" title="Ista mera, ali marža se skida po power metodu: veći deo ide na autsajdera, pa je fer kvota za njega viša. Kod visokih kvota je stroža i obično bliža stvarnim ishodima.">
-            <div class="k">Prednost prema završnoj (power)</div>
+        <div class="kpi @(method == "Power" ? "mine" : "")" title="Ista mera, ali marža se skida po power metodu: veći deo ide na autsajdera, pa je fer kvota za njega viša. Kod visokih kvota je stroža i obično bliža stvarnim ishodima.">
+            <div class="k">Prednost prema završnoj fer (power)@if (method == "Power") { <span class="mine-l">ova lista</span> }</div>
             <div class="v @Color(t.ClosingPowerPct ?? 0)">@(t.ClosingPowerPct is double pc ? Pct(pc) : "–")</div>
             <div class="n">@(t.ClosingPowerMarginPct is double pcm ? $"Moguće odstupanje: ±{pcm:0.0}% · " : "")Marža se skida više sa autsajdera; strože kod visokih kvota.</div>
         </div>
-        <div class="kpi" title="Ista mera, marža se skida po Shin metodu: više sa autsajdera nego ravnomerno, a manje nego power. Kod Pinnacle-a je obično najbliži stvarnim ishodima.">
-            <div class="k">Prednost prema završnoj (Shin)</div>
+        <div class="kpi @(method == "Shin" ? "mine" : "")" title="Ista mera, marža se skida po Shin metodu: više sa autsajdera nego ravnomerno, a manje nego power. Kod Pinnacle-a je obično najbliži stvarnim ishodima.">
+            <div class="k">Prednost prema završnoj fer (Shin)@if (method == "Shin") { <span class="mine-l">ova lista</span> }</div>
             <div class="v @Color(t.ClosingShinPct ?? 0)">@(t.ClosingShinPct is double sc ? Pct(sc) : "–")</div>
             <div class="n">@(t.ClosingShinMarginPct is double scm ? $"Moguće odstupanje: ±{scm:0.0}% · " : "")Između ravnomernog i power; obično najbliže stvarnim ishodima.</div>
         </div>
@@ -244,10 +245,10 @@ else
     <details class="fold money">
     <summary>Ako se odigra kasnije</summary>
     <div class="small text-muted mb-2">Iste opklade po kvoti koju je kladionica imala 5, 10, 15 ili 30 min posle pronalaska, i kad je već pala. Poredi „kasnije“ i „odmah“ u istom redu: mečevi koji su do tada počeli su izostavljeni, pa redovi nemaju iste opklade.
-        „Završna“ je prednost prema završnoj Pinnacle fer kvoti i pouzdanija je od zarade. Kvote se preuzimaju na oko @Model.S.PollIntervalMinutes min, pa su vremena približna.</div>
+        <b>„Prema završnoj fer“</b> je prednost prema poslednjoj Pinnacle kvoti pre početka, bez marže, i pouzdanija je od zarade. Kvote se preuzimaju na oko @Model.S.PollIntervalMinutes min, pa su vremena približna.</div>
     <div class="panel">
     <table class="table table-sm">
-        <thead><tr><th>Odigrano posle</th><th class="text-end">Opklada</th><th class="text-end">Kvota kasnije</th><th class="text-end">Kvota odmah</th><th class="text-end">Završna kasnije</th><th class="text-end">Završna odmah</th><th class="text-end">Na uloženo kasnije</th><th class="text-end">Na uloženo odmah</th></tr></thead>
+        <thead><tr><th>Odigrano posle</th><th class="text-end">Opklada</th><th class="text-end">Kvota kasnije</th><th class="text-end">Kvota odmah</th><th class="text-end">Prema završnoj fer kasnije</th><th class="text-end">Prema završnoj fer odmah</th><th class="text-end">Na uloženo kasnije</th><th class="text-end">Na uloženo odmah</th></tr></thead>
         <tbody>
         @foreach (var (min, late, now) in Model.Delayed)
         {
@@ -265,7 +266,7 @@ else
 
     <details class="fold">
     <summary>Detaljno: po sportu, ishodu, kvoti, promeni, plusu, vremenu i ligi</summary>
-    <div class="small text-muted mb-2">„Završna“ je prednost prema završnoj Pinnacle fer kvoti. Grupe sa malo opklada su skoro uvek sreća: gledaj odstupanje (±).</div>
+    <div class="small text-muted mb-2"><b>„Prema završnoj fer“</b> je prednost prema poslednjoj Pinnacle kvoti pre početka, bez marže. Grupe sa malo opklada su skoro uvek sreća: gledaj odstupanje (±).</div>
     <div class="row g-3 mt-1">
     @foreach (var g in Model.Groups)
     {
@@ -273,7 +274,7 @@ else
             <h3>@g.Title</h3>
             <div class="panel" style="@(g.Rows.Count > 12 ? "max-height: 420px" : "")">
             <table class="table table-sm">
-                <thead><tr><th></th><th class="text-end money">Dobijeno</th><th class="text-end money">Zarada</th><th class="text-end money">Na uloženo</th><th class="text-end">Završna</th></tr></thead>
+                <thead><tr><th></th><th class="text-end money">Dobijeno</th><th class="text-end money">Zarada</th><th class="text-end money">Na uloženo</th><th class="text-end">Prema<br>završnoj fer</th></tr></thead>
                 <tbody>
                 @foreach (var (name, st) in g.Rows)
                 {
@@ -338,13 +339,13 @@ else
 </div>
 @if (Model.Table.Count > 0)
 {
-    var sum = Model.TableTotal;
+    var sum = Model.TableTotal; var sumClosing = method switch { "Shin" => sum.ClosingShinPct, "Power" => sum.ClosingPowerPct, _ => sum.ClosingPct };
     <div class="status mb-3" id="zbir">
         <span class="money">Zarada <b class="@Color((double)sum.Profit)">@Money(sum.Profit)</b></span>
         <span class="money">Na uloženo <b class="@Color(sum.RoiPct)">@(sum.Count > 0 ? Pct(sum.RoiPct) : "–")</b>@if (sum.Count > 1) { <span class="text-muted small" title="Moguće odstupanje"> ±@sum.MarginPct.ToString("0")%</span> }</span>
         <span class="money">Dobijeno <b>@sum.Won / @sum.Count</b>@if (sum.Count > 0) { <span class="text-muted small"> (@((100.0 * sum.Won / sum.Count).ToString("0"))%)</span> }</span>
         <span>Prosečna kvota <b>@(sum.Count > 0 ? sum.AvgOdds.ToString("0.00") : "–")</b></span>
-        <span>Prema završnoj <b class="@Color(sum.ClosingPct ?? 0)">@(sum.ClosingPct is double sc ? Pct(sc) : "–")</b></span>
+        <span>Prema završnoj fer@(methodNote) <b class="@Color(sumClosing ?? 0)">@(sumClosing is double sc ? Pct(sc) : "–")</b></span>
         <span>Uloženo <b>@((sum.Count * Model.Ulog).ToString("#,0"))</b></span>
         @if (Model.TablePending > 0) { <span>Na čekanju <b>@Model.TablePending</b></span> }
         @if (active.Any(a => a.TableOnly)) { <span class="small text-muted">Uključen je filter po nečemu što se zna tek posle pronalaska (trajanje, završna kvota ili rezultat), pa ova zarada nije ono što bi se unapred moglo postići.</span> }
@@ -387,8 +388,8 @@ else
                 </select>
                 <div class="form-text">Trajanje važi za tabelu i njen zbir, ne za brojke na vrhu strane.</div></div>, "FerOd", "FerDo", "TrajeOd");
             await Head("zavrsna", "Završna", "Poslednja Pinnacle kvota pre početka", true, null);
-            await Head("zavrsnafer", "Završna fer", "Završna Pinnacle kvota bez marže", true, null);
-            await Head("premazavrsnoj", "Prema završnoj", "Koliko je domaća kvota bila veća od završne Pinnacle fer kvote (bez marže): (domaća / završna fer − 1) × 100. Ako se Pinnacle nije pomerio, isto je kao „Iznad fer“.", true, @<div>@{ Range("ZavOd", Model.ZavOd, "ZavDo", Model.ZavDo, "Prema završnoj, %", "0.5", "Važi za tabelu i njen zbir, ne za brojke na vrhu strane."); }</div>, "ZavOd", "ZavDo");
+            await Head("zavrsnafer", "Završna fer" + methodNote, "Završna Pinnacle kvota bez marže" + (method is null ? "" : $", po {(method == "Shin" ? "Shin" : "power")} metodu"), true, null);
+            await Head("premazavrsnoj", "Prema završnoj fer" + methodNote, "Koliko je domaća kvota bila veća od završne Pinnacle fer kvote (bez marže): (domaća / završna fer − 1) × 100. Ako se Pinnacle nije pomerio, isto je kao „Iznad fer“.", true, @<div>@{ Range("ZavOd", Model.ZavOd, "ZavDo", Model.ZavDo, "Prema završnoj fer, %", "0.5", "Važi za tabelu i njen zbir, ne za brojke na vrhu strane."); }</div>, "ZavOd", "ZavDo");
             await Head("rezultat", "Rezultat", null, false, @<div>
                 <label class="pop-t" for="f-rez">Rezultat</label>
                 <select form="filters" id="f-rez" name="Rez" class="form-select form-select-sm">
@@ -412,9 +413,9 @@ else
             <td data-label="@PulseScoreService.BookName(b.DomesticBookmaker)" class="odds text-end"><b class="hint" title="@Model.OddsNow[b.Id]" data-odds="@(b.Result == BetResult.Pending ? b.Id : null)">@b.DomesticPrice.ToString("0.00")</b></td>
             <td data-label="Iznad fer" class="odds text-end" title="Pinnacle bez marže: @(b.FairPrice?.ToString("0.00") ?? "–") · iznad Pinnacle kvote: +@b.EdgePct.ToString("0.0")%">@(b.EvPct is decimal ev ? ev.ToString("+0.0;-0.0") + "%" : "–")@if (StatsModel.AboveLabel(b) is { } above) { <span class="league hint" title="Bar @((b.AboveMinPct ?? Model.S.MinDomesticEvPct).ToString("0.#"))% iznad fer kvote: @(b.AboveEstimated ? "procena iz istorije kvota," : "potvrđeno") od @Local(b.AboveSinceUtc!.Value) do @Local(b.AboveUntilUtc!.Value)@(b.AboveEnded ? ", posle toga više nije potvrđeno" : b.CommenceTimeUtc > DateTime.UtcNow ? ", još se prati" : ", do početka meča")">@above</span> }</td>
             <td data-label="Završna" class="odds text-end">@(b.ClosingSharp?.ToString("0.00") ?? "–")</td>
-            <td data-label="Završna fer" class="odds text-end">@(b.ClosingFair?.ToString("0.00") ?? "–")</td>
+            <td data-label="Završna fer" class="odds text-end">@(StatsModel.ClosingFairOf(b)?.ToString("0.00") ?? "–")</td>
             @{ var vsClosing = StatsModel.VsClosing(b); }
-            <td data-label="Prema završnoj" class="odds text-end @(vsClosing > 0 ? "up" : vsClosing < 0 ? "down" : "")" title="@PulseScoreService.BookName(b.DomesticBookmaker) @b.DomesticPrice.ToString("0.00") prema završnoj Pinnacle fer kvoti @(b.ClosingFair?.ToString("0.00") ?? "–") (bez marže)">@(vsClosing is { } vc ? vc.ToString("+0.0;-0.0;0.0") + "%" : "–")</td>
+            <td data-label="Prema završnoj fer" class="odds text-end @(vsClosing > 0 ? "up" : vsClosing < 0 ? "down" : "")" title="@PulseScoreService.BookName(b.DomesticBookmaker) @b.DomesticPrice.ToString("0.00") prema završnoj Pinnacle fer kvoti@(methodNote) @(StatsModel.ClosingFairOf(b)?.ToString("0.00") ?? "–") (bez marže)">@(vsClosing is { } vc ? vc.ToString("+0.0;-0.0;0.0") + "%" : "–")</td>
             <td data-label="Rezultat">@if (b.Result == BetResult.Pending) { <span data-live="@b.MatchId" data-started="@(Model.Live(b.MatchId) is null ? null : "1")" class="@(Model.Live(b.MatchId) is { Live: true } ? "live" : "")">@(Model.Live(b.MatchId)?.Text ?? "Čeka")</span> } else { <span class="result @(b.Result switch { BetResult.Won => "won", BetResult.Lost => "lost", _ => "" })">@(b.Result switch { BetResult.Won => "Dobitna", BetResult.Lost => "Gubitna", _ => "Poništena" })@(b.HomeScore is null ? "" : $" {b.HomeScore}:{b.AwayScore}")</span> }</td>
             <td data-label="Zarada" class="odds text-end @Color((double)b.Profit)">@(b.Result is BetResult.Won or BetResult.Lost ? Money(b.Profit) : "–")</td>
             <td class="text-end stack-actions acts">

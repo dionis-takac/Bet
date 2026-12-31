@@ -198,7 +198,10 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         .IndexOf(text, part, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
 
     /// <summary>Koliko je kvota bila iznad završne fer kvote, u %; null dok je nema.</summary>
-    public static decimal? VsClosing(ValueBet b) => b.ClosingFair is > 1m ? (b.DomesticPrice / b.ClosingFair.Value - 1m) * 100m : null;
+    public static decimal? VsClosing(ValueBet b) => ClosingFairOf(b) is { } fair and > 1m ? (b.DomesticPrice / fair - 1m) * 100m : null;
+
+    /// <summary>Završna fer kvota po metodu liste u kojoj je opklada: Shin, power ili ravnomerno.</summary>
+    public static decimal? ClosingFairOf(ValueBet b) => BetKinds.Method(b.Kind) switch { "Shin" => b.ClosingFairShin, "Power" => b.ClosingFairPower, _ => b.ClosingFair };
 
     /// <summary>Koliko dugo je kvota bila iznad granice: „bar 10 min“ (u koracima od 5), a „oko 10 min“ kad je procena; null ako nije praćeno.</summary>
     public static string? AboveLabel(ValueBet b) => b.AboveMinutes is not { } m ? null
@@ -221,7 +224,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
     static readonly Dictionary<string, Func<ValueBet, object?>> SortKeys = new()
     {
         ["pocetak"] = b => b.CommenceTimeUtc, ["mec"] = b => b.HomeTeam, ["ishod"] = OutcomeLabel, ["pinnacle"] = b => b.SharpPrice, ["promena"] = b => Change(b),
-        ["kvota"] = b => b.DomesticPrice, ["fer"] = b => b.EvPct, ["zavrsna"] = b => b.ClosingSharp, ["zavrsnafer"] = b => b.ClosingFair,
+        ["kvota"] = b => b.DomesticPrice, ["fer"] = b => b.EvPct, ["zavrsna"] = b => b.ClosingSharp, ["zavrsnafer"] = b => ClosingFairOf(b),
         ["premazavrsnoj"] = b => VsClosing(b), ["rezultat"] = b => b.Result, ["zarada"] = b => b.Result is BetResult.Won or BetResult.Lost ? b.Profit : null,
     };
 
@@ -255,7 +258,7 @@ public class StatsModel(IDbContextFactory<AppDbContext> dbf, LiveScoresWorker li
         if (KvotaOd is not null || KvotaDo is not null) yield return ("Kvota " + Range(N(KvotaOd), N(KvotaDo)), ["KvotaOd", "KvotaDo"], false);
         if (FerOd is not null || FerDo is not null) yield return ($"Iznad fer {Range(N(FerOd), N(FerDo))} %", ["FerOd", "FerDo"], false);
         if (TrajeOd is { } tr) yield return ($"Iznad fer bar {tr} min", ["TrajeOd"], true);
-        if (ZavOd is not null || ZavDo is not null) yield return ($"Prema završnoj {Range(N(ZavOd), N(ZavDo))} %", ["ZavOd", "ZavDo"], true);
+        if (ZavOd is not null || ZavDo is not null) yield return ($"Prema završnoj fer {Range(N(ZavOd), N(ZavDo))} %", ["ZavOd", "ZavDo"], true);
         if (Results.FirstOrDefault(r => r.Value == Rez) is { Label: { } l }) yield return (l, ["Rez"], true);
     }
 
