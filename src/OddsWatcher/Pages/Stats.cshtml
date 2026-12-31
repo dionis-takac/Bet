@@ -16,6 +16,8 @@
     string[] allKeys = [.. active.SelectMany(a => a.Keys)];
     var bookName = BetKinds.Book(Model.Vrsta) is { } tb ? PulseScoreService.BookName(tb) : "Mozzart";
     var method = BetKinds.Method(Model.Vrsta);
+    // Lista „Pad Pinnacle-a“ ima svoj „method“ (Drop), ali fer kvotu računa ravnomerno, kao alarm.
+    var fairMethod = method is "Shin" or "Power" ? method : null;
     var methodNote = method switch { "Shin" => " (Shin)", "Power" => " (power)", _ => "" };
 }
 
@@ -30,10 +32,13 @@
     </nav>
 </div>
 <div class="methods" role="group" aria-label="Liste po drugom računanju fer kvote">
-    @foreach (var (m, label) in new[] { ("Shin", "Shin"), ("Power", "power") })
+    @foreach (var (m, label, title) in new[] {
+        ("Shin", "Shin", $"Kvota kladionice bar {Model.S.MinDomesticEvPct:0.#}% iznad Pinnacle fer kvote po Shin metodu; evidencija, bez alarma"),
+        ("Power", "Power", $"Kvota kladionice bar {Model.S.MinDomesticEvPct:0.#}% iznad Pinnacle fer kvote po power metodu; evidencija, bez alarma"),
+        ("Drop", "📉 Pad Pinnacle-a", $"Posle pada Pinnacle kvote bar {ValueSignals.BigDropPct:0.#}%, dok je kvota kladionice i dalje iznad Pinnacle fer kvote; evidencija, bez alarma") })
     {
-        <nav class="seg" aria-label="@m, po kladionici" title="Kvota kladionice bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po @label metodu; evidencija, bez alarma">
-            <span class="seg-l">@m</span>
+        <nav class="seg" aria-label="@label, po kladionici" title="@title">
+            <span class="seg-l">@label</span>
             @foreach (var bk in PulseScoreService.DomesticKeys)
             {
                 var kind = BetKinds.Of(m, bk);
@@ -71,6 +76,10 @@
     @if (Model.Vrsta == BetKind.Early)
     {
         <text>Beleži se kad je Mozzart kvota bar @Model.S.EarlyMinEvPct.ToString("0.#")% iznad Pinnacle fer kvote (bez marže), između @Model.S.EarlyWindowHours h i @Model.S.AlertWindowHours h pre meča. <b>Za ovo ne stiže Telegram poruka.</b> @(Model.S.EarlyStats ? "" : "Trenutno je isključeno.")</text>
+    }
+    else if (method == "Drop")
+    {
+        <text>Beleži se kad je Pinnacle kvota pala bar @ValueSignals.BigDropPct.ToString("0.#")% od prve preuzete, a @bookName kvota je i dalje iznad Pinnacle fer kvote (bez marže), u poslednjih @Model.S.AlertWindowHours h pre meča, najviše jedna po meču. Ne traži se dodatni plus kao za alarm: meri se da li sam nagli pad (novac profesionalaca) nosi prednost dok kladionica kasni. <b>Za ovo ne stiže Telegram poruka.</b></text>
     }
     else if (method is not null)
     {
@@ -132,8 +141,8 @@ else
             <div class="v">@t.Won / @t.Count</div>
             <div class="n">Prosečna kvota: @t.AvgOdds.ToString("0.00") · na čekanju: @Model.Pending</div>
         </div>
-        <div class="kpi @(method is null ? "mine" : "")">
-            <div class="k">Prednost prema završnoj fer (ravnomerno)@if (method is null) { <span class="mine-l">ova lista</span> }</div>
+        <div class="kpi @(fairMethod is null ? "mine" : "")">
+            <div class="k">Prednost prema završnoj fer (ravnomerno)@if (fairMethod is null) { <span class="mine-l">ova lista</span> }</div>
             <div class="v @Color(t.ClosingPct ?? 0)">@(t.ClosingPct is double c ? Pct(c) : "–")</div>
             <div class="n">@(t.ClosingMarginPct is double ccm ? $"Moguće odstupanje: ±{ccm:0.0}% · " : "")<b>Završna fer</b> = poslednja Pinnacle kvota pre početka, bez marže (stoni tenis: bet365).</div>
         </div>
@@ -388,7 +397,7 @@ else
                 </select>
                 <div class="form-text">Trajanje važi za tabelu i njen zbir, ne za brojke na vrhu strane.</div></div>, "FerOd", "FerDo", "TrajeOd");
             await Head("zavrsna", "Završna", "Poslednja Pinnacle kvota pre početka", true, null);
-            await Head("zavrsnafer", "Završna fer" + methodNote, "Završna Pinnacle kvota bez marže" + (method is null ? "" : $", po {(method == "Shin" ? "Shin" : "power")} metodu"), true, null);
+            await Head("zavrsnafer", "Završna fer" + methodNote, "Završna Pinnacle kvota bez marže" + (fairMethod is null ? "" : $", po {(fairMethod == "Shin" ? "Shin" : "power")} metodu"), true, null);
             await Head("premazavrsnoj", "Prema završnoj fer" + methodNote, "Koliko je domaća kvota bila veća od završne Pinnacle fer kvote (bez marže): (domaća / završna fer − 1) × 100. Ako se Pinnacle nije pomerio, isto je kao „Iznad fer“.", true, @<div>@{ Range("ZavOd", Model.ZavOd, "ZavDo", Model.ZavDo, "Prema završnoj fer, %", "0.5", "Važi za tabelu i njen zbir, ne za brojke na vrhu strane."); }</div>, "ZavOd", "ZavDo");
             await Head("rezultat", "Rezultat", null, false, @<div>
                 <label class="pop-t" for="f-rez">Rezultat</label>

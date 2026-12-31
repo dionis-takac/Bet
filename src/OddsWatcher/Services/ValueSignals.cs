@@ -35,6 +35,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     /// <summary>Domaća kvota (svaka kladionica posebno) bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin, odnosno power metodu; samo evidencija, Fair je fer kvota po tom metodu.</summary>
     public IReadOnlyList<ValueSignal> Shin { get; private set; } = [];
     public IReadOnlyList<ValueSignal> Power { get; private set; } = [];
+    /// <summary>Posle naglog pada Pinnacle kvote (bar BigDropPct od prve preuzete), dok je domaća kvota i dalje iznad fer: kladionica još nije pratila pad. Samo evidencija.</summary>
+    public IReadOnlyList<ValueSignal> Drop { get; private set; } = [];
     /// <summary>Ishodi koji ispunjavaju uslov, ali još čekaju potvrdu ili poslednje sate pred meč.</summary>
     public int Waiting { get; private set; }
 
@@ -52,6 +54,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         Tracked = new Dictionary<string, IReadOnlyList<ValueSignal>>();
         Shin = [];
         Power = [];
+        Drop = [];
         Waiting = 0;
         if (fetched.Count == 0 || s.MinDomesticEvPct <= 0) 
         {
@@ -74,6 +77,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         var tracked = new List<ValueSignal>();
         var shinList = new List<ValueSignal>();
         var powerList = new List<ValueSignal>();
+        var dropList = new List<ValueSignal>();
         foreach (var g in rows.GroupBy(x => (x.o.MatchId, x.o.Market)))
         {
             var m = g.First().m;
@@ -96,6 +100,10 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                         var from = since[k] = _since.TryGetValue(k, out var t0) ? t0 : at;
                         if (inWindow && at - from >= TimeSpan.FromMinutes(s.HoldMinutes)) list.Add(new ValueSignal(o, d, m, f, evBy, from));
                     }
+                if (inWindow && BigDrop(o))
+                    foreach (var book in PulseScoreService.DomesticKeys)
+                        if (g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o is { } d && d.Price > fair)
+                            dropList.Add(new ValueSignal(o, d, m, fair, (d.Price / fair - 1m) * 100m, at));
                 foreach (var book in PulseScoreService.DomesticKeys)
                 {
                     var dom = g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o;
@@ -120,6 +128,7 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
         Tracked = tracked.GroupBy(x => x.Domestic.Bookmaker).ToDictionary(g => g.Key, g => (IReadOnlyList<ValueSignal>)g.ToList());
         Shin = shinList;
         Power = powerList;
+        Drop = dropList;
         Waiting = since.Keys.Count(k => k.Item4 == PulseScoreService.MozzartKey) - held.Count;
     }
 

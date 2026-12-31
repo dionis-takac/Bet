@@ -83,6 +83,8 @@ public enum BetKind
 {
     Alarm = 0, Early = 1, MaxBet = 2, Starbet = 3,
     ShinMozzart = 4, PowerMozzart = 5, ShinMaxBet = 6, PowerMaxBet = 7, ShinStarbet = 8, PowerStarbet = 9,
+    /// <summary>Posle naglog pada Pinnacle kvote (bar ValueSignals.BigDropPct), dok je kvota kladionice i dalje iznad Pinnacle fer kvote.</summary>
+    DropMozzart = 10, DropMaxBet = 11, DropStarbet = 12,
 }
 
 public static class BetKinds
@@ -98,23 +100,27 @@ public static class BetKinds
     /// <summary>Kladionica za evidenciju, ili null za Mozzart (alarm i rano).</summary>
     public static string? Book(BetKind kind) => kind switch
     {
-        BetKind.MaxBet or BetKind.ShinMaxBet or BetKind.PowerMaxBet => Services.PulseScoreService.MaxBetKey,
-        BetKind.Starbet or BetKind.ShinStarbet or BetKind.PowerStarbet => Services.PulseScoreService.StarbetKey,
-        BetKind.ShinMozzart or BetKind.PowerMozzart => Services.PulseScoreService.MozzartKey,
+        BetKind.MaxBet or BetKind.ShinMaxBet or BetKind.PowerMaxBet or BetKind.DropMaxBet => Services.PulseScoreService.MaxBetKey,
+        BetKind.Starbet or BetKind.ShinStarbet or BetKind.PowerStarbet or BetKind.DropStarbet => Services.PulseScoreService.StarbetKey,
+        BetKind.ShinMozzart or BetKind.PowerMozzart or BetKind.DropMozzart => Services.PulseScoreService.MozzartKey,
         _ => null,
     };
 
-    /// <summary>"Shin" ili "Power" za te liste, inače null.</summary>
+    /// <summary>"Shin", "Power" ili "Drop" za te liste, inače null.</summary>
     public static string? Method(BetKind kind) => kind switch
     {
         BetKind.ShinMozzart or BetKind.ShinMaxBet or BetKind.ShinStarbet => "Shin",
         BetKind.PowerMozzart or BetKind.PowerMaxBet or BetKind.PowerStarbet => "Power",
+        BetKind.DropMozzart or BetKind.DropMaxBet or BetKind.DropStarbet => "Drop",
         _ => null,
     };
 
-    /// <summary>Lista Shin ili Power za kladionicu.</summary>
+    /// <summary>Lista Shin, Power ili Drop za kladionicu.</summary>
     public static BetKind Of(string method, string book) => (method, book) switch
     {
+        ("Drop", Services.PulseScoreService.MaxBetKey) => BetKind.DropMaxBet,
+        ("Drop", Services.PulseScoreService.StarbetKey) => BetKind.DropStarbet,
+        ("Drop", _) => BetKind.DropMozzart,
         ("Shin", Services.PulseScoreService.MaxBetKey) => BetKind.ShinMaxBet,
         ("Shin", Services.PulseScoreService.StarbetKey) => BetKind.ShinStarbet,
         ("Shin", _) => BetKind.ShinMozzart,
