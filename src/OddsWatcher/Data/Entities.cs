@@ -26,6 +26,17 @@ public class Match
 }
 
 /// <summary>Trenutna i početna kvota po (meč, kladionica, tržište, ishod).</summary>
+/// <summary>Kako se meč zove kod domaće kladionice (za kopiranje imena i pretragu na njenom sajtu); briše se zajedno sa mečom.</summary>
+public class BookEvent
+{
+    [MaxLength(100)] public string MatchId { get; set; } = "";
+    [MaxLength(50)] public string Bookmaker { get; set; } = "";
+    [MaxLength(100)] public string EventId { get; set; } = "";
+    [MaxLength(200)] public string HomeTeam { get; set; } = "";
+    [MaxLength(200)] public string AwayTeam { get; set; } = "";
+    public DateTime UpdatedUtc { get; set; }
+}
+
 public class OddsCurrent
 {
     [MaxLength(100)] public string MatchId { get; set; } = "";

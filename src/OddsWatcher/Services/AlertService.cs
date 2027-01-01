@@ -52,7 +52,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
 
-            var delivered = await telegram.SendAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz), ct);
+            var delivered = await telegram.SendAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, null, await NamesAsync(db, x, ct)), ct);
             // Ako je Telegram podešen a slanje nije uspelo – ne upisuj, pokušaće ponovo sledećeg ciklusa.
             if (!delivered && telegram.IsConfigured && !string.IsNullOrWhiteSpace(s.TelegramChatId)) { failed++; continue; }
 
@@ -83,7 +83,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         {
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
-            var delivered = await telegram.SendAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin"), ct);
+            var delivered = await telegram.SendAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
             if (!delivered && telegram.IsConfigured) { failed++; continue; }
             db.AlertsSent.Add(new AlertSent
             {
@@ -99,7 +99,13 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
     }
 
     /// <param name="method">null = ravnomerno skidanje marže (alarm); inače naziv metoda za fer kvotu (Shin).</param>
-    static string BuildMessage(string league, ValueSignal x, decimal minEv, TimeZoneInfo tz, string? method = null)
+    static Task<BookEvent?> NamesAsync(AppDbContext db, ValueSignal x, CancellationToken ct) =>
+        db.BookEvents.AsNoTracking().FirstOrDefaultAsync(e => e.MatchId == x.Match.Id && e.Bookmaker == x.Domestic.Bookmaker, ct);
+
+    /// <summary>Ime tima za pretragu na sajtu kladionice: izabrani tim, a za nerešeno i golove domaćin.</summary>
+    public static string SearchName(string selection, string home, string away) => selection == "2" ? away : home;
+
+    static string BuildMessage(string league, ValueSignal x, decimal minEv, TimeZoneInfo tz, string? method = null, BookEvent? names = null)
     {
         string E(string v) => WebUtility.HtmlEncode(v);
         string F(decimal v) => v.ToString("0.00", Inv);
@@ -117,6 +123,9 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         sb.AppendLine($"🕒 {TimeHelper.ToLocal(m.CommenceTimeUtc, tz):dd.MM. HH:mm}");
         sb.AppendLine($"🎯 {market}: <b>{SelectionLabel(o.Market, o.Selection)}</b>{(sport.ThreeWay ? "" : $" ({E(o.Selection == "1" ? m.HomeTeam : m.AwayTeam)})")}");
         sb.AppendLine($"✅ {book}: <b>{F(dom.Price)}</b>");
+        // <code> se u Telegramu kopira dodirom; ime kako stoji kod kladionice, za njenu pretragu
+        if (names is not null) sb.AppendLine($"📋 <code>{E(SearchName(o.Selection, names.HomeTeam, names.AwayTeam))}</code> ({E(names.HomeTeam)} – {E(names.AwayTeam)})");
+        if (PulseScoreService.BookUrl(dom.Bookmaker) is { } url) sb.AppendLine($"🔗 <a href=\"{url}\">Otvori {book}</a>");
         // Naviše na dve decimale, da zaokruživanje ne spusti granicu ispod uslova
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");
         // Promena od prve preuzete kvote; bez promene samo trenutna.

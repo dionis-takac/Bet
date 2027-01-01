@@ -170,6 +170,9 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('ValueBets', 'ClosingFairPower') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairPower] decimal(8,3) NULL;
 
+        IF OBJECT_ID('BookEvents') IS NULL
+        CREATE TABLE [BookEvents] ([MatchId] nvarchar(100) NOT NULL, [Bookmaker] nvarchar(50) NOT NULL, [EventId] nvarchar(100) NOT NULL, [HomeTeam] nvarchar(200) NOT NULL, [AwayTeam] nvarchar(200) NOT NULL, [UpdatedUtc] datetime2 NOT NULL, CONSTRAINT [PK_BookEvents] PRIMARY KEY ([MatchId], [Bookmaker]));
+
         IF COL_LENGTH('Settings', 'TelegramChatIdShinMaxBet') IS NULL
         ALTER TABLE [Settings] ADD [TelegramChatIdShinMaxBet] nvarchar(100) NOT NULL DEFAULT '';
 

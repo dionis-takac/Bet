@@ -75,6 +75,18 @@ else
                 <strong>@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})")</strong></div>
                 <div class="price">@x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
             </div>
+            @{ var domBook = x.Row.Domestic[x.Market + x.Sel].Bookmaker; var names = Model.Names.GetValueOrDefault((m.Id, domBook)); }
+            <div class="play-actions">
+                @if (names is not null)
+                {
+                    var q = AlertService.SearchName(x.Sel, names.HomeTeam, names.AwayTeam);
+                    <button type="button" class="btn btn-sm btn-outline-secondary copy-name" data-copy="@q" title="Kopira ime kako stoji kod kladionice (@names.HomeTeam – @names.AwayTeam), za pretragu na sajtu">📋 @q</button>
+                }
+                @if (PulseScoreService.BookUrl(domBook) is { } url)
+                {
+                    <a class="btn btn-sm btn-primary" href="@url" target="_blank" rel="noopener">Otvori @PulseScoreService.BookName(domBook) ↗</a>
+                }
+            </div>
             <div class="rule">@PulseScoreService.BookName(x.Row.Domestic[x.Market + x.Sel].Bookmaker) je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote. Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
         </div></div>
     }
@@ -209,6 +221,18 @@ else
 
 @section Scripts {
 <script>
+    // Dugme se menja pri osvežavanju strane, pa se klik hvata na dokumentu.
+    document.addEventListener("click", async e => {
+        const b = e.target.closest(".copy-name");
+        if (!b) return;
+        const text = b.dataset.copy, label = b.textContent;
+        try { await navigator.clipboard.writeText(text); }
+        catch {
+            const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
+            try { document.execCommand("copy"); } finally { t.remove(); }
+        }
+        b.textContent = "✓ Kopirano"; setTimeout(() => b.textContent = label, 1500);
+    });
     const $ = id => document.getElementById(id), filters = ["f-sport", "f-plus", "f-drop", "f-text"];
     // Bez kvačica i velikih slova, da „cacak“ nađe „Čačak“.
     const plain = t => t.toLowerCase().replaceAll("đ", "dj").normalize("NFD").replace(/[\u0300-\u036f]/g, "");

@@ -272,3 +272,5 @@ body.calm .money, body.calm th[data-col="zarada"], body.calm td[data-label="Zara
 body.calm th[data-col="rezultat"], body.calm td[data-label="Rezultat"] { display: none !important; }
 .calm-only { display: none; }
 body.calm .calm-only { display: block; }
+
+.play-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }

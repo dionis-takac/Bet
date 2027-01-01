@@ -36,6 +36,15 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     public const string StarbetKey = "starbet";
     /// <summary>Domaće kladionice; poredi se ona sa većom kvotom.</summary>
     public static readonly string[] DomesticKeys = [MozzartKey, MaxBetKey, StarbetKey];
+
+    /// <summary>Strana sa sportskom ponudom kladionice (link uz „Igraj sada“ i u poruci); tačan meč se traži po imenu tima.</summary>
+    public static string? BookUrl(string book) => book switch
+    {
+        MozzartKey or "mozzart" => "https://www.mozzartbet.com/sr/kladjenje",
+        MaxBetKey => "https://www.maxbet.rs/sr/sportsko-kladjenje",
+        StarbetKey => "https://starbet.rs/Oblozuvanje.aspx",
+        _ => null,
+    };
     /// <summary>Domaće kladionice koje se samo prate (evidencija, bez alarma).</summary>
     public static readonly string[] TrackedKeys = [MaxBetKey, StarbetKey];
     /// <summary>Naziv za prikaz; starije opklade imaju "mozzart" bez sufiksa.</summary>
@@ -315,6 +324,15 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
             m.LastSeenUtc = now;
 
             var existing = await db.OddsCurrent.Where(o => o.MatchId == m.Id && (o.Bookmaker == sport.SharpBook || DomesticKeys.Contains(o.Bookmaker))).ToListAsync(ct);
+            var names = await db.BookEvents.Where(e => e.MatchId == m.Id).ToListAsync(ct);
+            void Name(string book, string eventId, string home, string away)
+            {
+                var e = names.FirstOrDefault(x => x.Bookmaker == book);
+                if (e is null) db.BookEvents.Add(e = new BookEvent { MatchId = m.Id, Bookmaker = book });
+                (e.EventId, e.HomeTeam, e.AwayTeam, e.UpdatedUtc) = (eventId, home, away, now);
+            }
+            if (mozzart is not null) Name(MozzartKey, mozzart.EventId, mozzart.Home, mozzart.Away);
+            foreach (var (feed, x) in extra) Name(feed.Key, x.Id, x.Home, x.Away);
             changes += Store(db, existing, m.Id, sport.SharpBook, Prices(sport, sharp, s, now), now, Now);
             if (mozzart is not null) changes += Store(db, existing, m.Id, MozzartKey, Prices(sport, mozzart, s, now), now, Now);
             // Ponuda dodatnih kladionica je iz poslednjeg preuzimanja (najviše FeedMaxAge stara) i važi kao viđena sada, zajedno sa Pinnacle kvotom.

@@ -82,6 +82,7 @@ public class WatcherEngine(
         var old = Now.AddDays(-3);
         var oldIds = db.Matches.Where(m => m.CommenceTimeUtc < old).Select(m => m.Id);
         await db.OddsCurrent.Where(o => oldIds.Contains(o.MatchId)).ExecuteDeleteAsync(ct);
+        await db.BookEvents.Where(o => oldIds.Contains(o.MatchId)).ExecuteDeleteAsync(ct);
         await db.OddsSnapshots.Where(o => o.CapturedUtc < Now.AddDays(-30)).ExecuteDeleteAsync(ct);
         await db.Matches.Where(m => m.CommenceTimeUtc < old).ExecuteDeleteAsync(ct);
         await db.ApiKeyUsage.Where(u => u.DateUtc < DateOnly.FromDateTime(Now.AddDays(-60))).ExecuteDeleteAsync(ct);

@@ -82,6 +82,8 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     public DateTime? LastFetchUtc => feeds.Select(f => f.LastSuccessUtc).Append(state.LastUpdateUtc).Max();
     public int PulseCalls { get; private set; }
     public List<Row> Rows { get; } = [];
+    /// <summary>Imena timova kod domaće kladionice, po (meč, kladionica).</summary>
+    public Dictionary<(string MatchId, string Book), BookEvent> Names { get; private set; } = [];
     public bool TelegramOk => telegram.IsConfigured;
     public TimeZoneInfo Tz { get; private set; } = TimeZoneInfo.Local;
 
@@ -106,6 +108,7 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
             .OrderBy(m => m.CommenceTimeUtc).Take(300).ToListAsync(ct);
         var ids = matches.Select(m => m.Id).ToList();
         var odds = (await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId)).ToListAsync(ct)).ToLookup(o => (o.MatchId, o.Bookmaker));
+        Names = (await db.BookEvents.AsNoTracking().Where(e => ids.Contains(e.MatchId)).ToListAsync(ct)).ToDictionary(e => (e.MatchId, e.Bookmaker));
 
         _alerted = (await db.AlertsSent.AsNoTracking().Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0).OrderBy(a => a.SentUtc).ToListAsync(ct))
             .GroupBy(a => a.MatchId).ToDictionary(g => g.Key, g => g.First().Market + g.First().Selection);

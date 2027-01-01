@@ -7,6 +7,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<League> Leagues => Set<League>();
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<OddsCurrent> OddsCurrent => Set<OddsCurrent>();
+    public DbSet<BookEvent> BookEvents => Set<BookEvent>();
     public DbSet<OddsSnapshot> OddsSnapshots => Set<OddsSnapshot>();
     public DbSet<AlertSent> AlertsSent => Set<AlertSent>();
     public DbSet<ValueBet> ValueBets => Set<ValueBet>();
@@ -22,6 +23,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<Match>().HasIndex(x => x.CommenceTimeUtc);
 
         b.Entity<OddsCurrent>().HasKey(x => new { x.MatchId, x.Bookmaker, x.Market, x.Selection });
+        b.Entity<BookEvent>().HasKey(x => new { x.MatchId, x.Bookmaker });
         b.Entity<OddsCurrent>().Property(x => x.OpeningPrice).HasPrecision(8, 3);
         b.Entity<OddsCurrent>().Property(x => x.Price).HasPrecision(8, 3);
         b.Entity<OddsCurrent>().Property(x => x.Point).HasPrecision(6, 2);
