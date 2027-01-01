@@ -6,13 +6,18 @@ using OddsWatcher.Data;
 
 namespace OddsWatcher.Services;
 
-/// <summary>Šalje Telegram poruku za signale (ValueSignals), najviše jednu po meču: za ishod sa najvećim plusom.</summary>
+/// <summary>
+/// Šalje Telegram poruku za signale (ValueSignals), najviše jednu po meču: za ishod sa najvećim plusom.
+/// Mozzart alarm ide u TelegramChatId; MaxBet po Shin metodu (ValueSignals.Shin) u poseban kanal TelegramChatIdShinMaxBet, ako je podešen.
+/// </summary>
 public class AlertService(TelegramNotifier telegram, ValueSignals signals, WatcherState state, TimeProvider clock)
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Poslato od početka ciklusa; provera ide i posle svake strane kvota.</summary>
     public int SentInCycle { get; set; }
+
+    public const string ShinMaxBetChannel = "shin-maxbet";
 
     public static string SelectionLabel(string market, string sel) => (market, sel) switch
     {
@@ -32,10 +37,11 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
     {
         if (s.MinDomesticEvPct <= 0) return "alarmi: podesi koliko % iznad fer kvote";
         var waiting = signals.Waiting > 0 ? $", {signals.Waiting} na čekanju" : "";
-        if (signals.Current.Count == 0 && SentInCycle == 0) return "alarmi: 0" + waiting;
+        var shin = string.IsNullOrWhiteSpace(s.TelegramChatIdShinMaxBet) ? "" : await SendShinMaxBetAsync(db, s, ct);
+        if (signals.Current.Count == 0 && SentInCycle == 0) return "alarmi: 0" + waiting + shin;
 
         var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
-        var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0)
+        var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.ThresholdPct == 0 && a.Channel == null)
                 .Select(a => a.MatchId).ToListAsync(ct)).ToHashSet();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var tz = TimeHelper.Zone(s.TimeZoneId);
@@ -60,10 +66,40 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
             SentInCycle++;
             state.Add($"Alarm {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer");
         }
-        return $"alarmi: {SentInCycle} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting;
+        return $"alarmi: {SentInCycle} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting + shin;
     }
 
-    static string BuildMessage(string league, ValueSignal x, decimal minEv, TimeZoneInfo tz)
+    /// <summary>Poseban kanal: MaxBet po Shin metodu, isto pravilo kao lista „Shin · MaxBet“ (jedna poruka po meču).</summary>
+    async Task<string> SendShinMaxBetAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    {
+        var list = signals.Shin.Where(x => x.Domestic.Bookmaker == PulseScoreService.MaxBetKey).ToList();
+        if (list.Count == 0) return "";
+        var ids = list.Select(x => x.Match.Id).Distinct().ToList();
+        var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.Channel == ShinMaxBetChannel).Select(a => a.MatchId).ToListAsync(ct)).ToHashSet();
+        var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
+        var tz = TimeHelper.Zone(s.TimeZoneId);
+        var (count, failed) = (0, 0);
+        foreach (var x in list.GroupBy(x => x.Match.Id).Select(g => g.MaxBy(x => x.EvPct)!))
+        {
+            var (o, m) = (x.Sharp, x.Match);
+            if (sent.Contains(o.MatchId)) continue;
+            var delivered = await telegram.SendAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin"), ct);
+            if (!delivered && telegram.IsConfigured) { failed++; continue; }
+            db.AlertsSent.Add(new AlertSent
+            {
+                MatchId = o.MatchId, Market = o.Market, Selection = o.Selection, Channel = ShinMaxBetChannel,
+                ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
+                ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
+            });
+            await db.SaveChangesAsync(ct);
+            count++;
+            state.Add($"Shin MaxBet {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer (Shin)");
+        }
+        return count + failed == 0 ? "" : $" | Shin MaxBet: {count} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "");
+    }
+
+    /// <param name="method">null = ravnomerno skidanje marže (alarm); inače naziv metoda za fer kvotu (Shin).</param>
+    static string BuildMessage(string league, ValueSignal x, decimal minEv, TimeZoneInfo tz, string? method = null)
     {
         string E(string v) => WebUtility.HtmlEncode(v);
         string F(decimal v) => v.ToString("0.00", Inv);
@@ -75,7 +111,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         var drop = ValueSignals.DropPct(o);
         var sb = new StringBuilder();
         if (ValueSignals.BigDrop(o)) sb.AppendLine($"📉 <b>PAD PINNACLE KVOTE {drop.ToString("0.0", Inv)}%</b>");
-        sb.AppendLine($"💰 <b>{book} {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote</b>");
+        sb.AppendLine($"💰 <b>{book} {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote{(method is null ? "" : $" ({method})")}</b>");
         sb.AppendLine($"🏆 {E(league)}");
         sb.AppendLine($"{sport.Icon} <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
         sb.AppendLine($"🕒 {TimeHelper.ToLocal(m.CommenceTimeUtc, tz):dd.MM. HH:mm}");
@@ -85,7 +121,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");
         // Promena od prve preuzete kvote; bez promene samo trenutna.
         var pinnacle = o.OpeningPrice > 1m && o.OpeningPrice != o.Price ? $"{F(o.OpeningPrice)} → {F(o.Price)} ({(-drop).ToString("+0.0;-0.0", Inv)}%)" : F(o.Price);
-        sb.AppendLine($"Pinnacle: {pinnacle} · fer (bez marže): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
+        sb.AppendLine($"Pinnacle: {pinnacle} · fer (bez marže{(method is null ? "" : ", " + method)}): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
         return sb.ToString();
     }
 }

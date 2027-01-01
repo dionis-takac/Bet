@@ -170,6 +170,12 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('ValueBets', 'ClosingFairPower') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairPower] decimal(8,3) NULL;
 
+        IF COL_LENGTH('Settings', 'TelegramChatIdShinMaxBet') IS NULL
+        ALTER TABLE [Settings] ADD [TelegramChatIdShinMaxBet] nvarchar(100) NOT NULL DEFAULT '';
+
+        IF COL_LENGTH('AlertsSent', 'Channel') IS NULL
+        ALTER TABLE [AlertsSent] ADD [Channel] nvarchar(20) NULL;
+
         IF COL_LENGTH('ValueBets', 'ClosingFairShin') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairShin] decimal(8,3) NULL;
 

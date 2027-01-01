@@ -35,6 +35,7 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         S.Id = cur.Id;
         S.Paused = cur.Paused;
         S.TelegramChatId = S.TelegramChatId.Trim();
+        S.TelegramChatIdShinMaxBet = (S.TelegramChatIdShinMaxBet ?? "").Trim();
         db.Entry(cur).CurrentValues.SetValues(S);
         await db.SaveChangesAsync(ct);
         TempData["Msg"] = "Podešavanja su sačuvana.";
@@ -61,6 +62,16 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         var ok = await telegram.SendAsync(s.TelegramChatId,
             $"✅ <b>OddsWatcher</b> test poruka.\nAlarm: Mozzart bar {s.MinDomesticEvPct:0.#}% iznad fer kvote", ct);
         TempData["Msg"] = ok ? "Test poruka poslata." : "Slanje nije uspelo – proveri BotToken i Chat ID.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostTestShinAsync(CancellationToken ct)
+    {
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        var s = await db.Settings.AsNoTracking().SingleAsync(ct);
+        var ok = !string.IsNullOrWhiteSpace(s.TelegramChatIdShinMaxBet) && await telegram.SendAsync(s.TelegramChatIdShinMaxBet,
+            $"✅ <b>OddsWatcher</b> test poruka.\nKanal: MaxBet bar {s.MinDomesticEvPct:0.#}% iznad Pinnacle fer kvote po Shin metodu", ct);
+        TempData["Msg"] = ok ? "Test poruka poslata u Shin MaxBet kanal." : "Slanje nije uspelo – sačuvaj chat ID kanala i proveri da je bot administrator kanala.";
         return RedirectToPage();
     }
 }
