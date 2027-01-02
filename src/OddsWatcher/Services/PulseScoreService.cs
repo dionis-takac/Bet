@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -74,6 +75,22 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
     /// <summary>Dodatne kladionice se preuzimaju na 5 min; starija ponuda znači da preuzimanje ne radi, pa se ne koristi.</summary>
     static readonly TimeSpan FeedMaxAge = TimeSpan.FromMinutes(12);
+
+    /// <summary>
+    /// Provera pre odluke: kad za meč u poslednjih AlertWindowHours postoji kandidat, a ponuda dodatne kladionice je starija od ovoga,
+    /// toj kladionici se javi da sport odmah ponovo preuzme, u svom workeru (najviše jednom u ovom razmaku po kladionici i sportu).
+    /// </summary>
+    static readonly TimeSpan RecheckAge = TimeSpan.FromMinutes(1);
+    /// <summary>Kandidat: domaća kvota najviše ovoliko % ispod granice za tip (MinDomesticEvPct), ili pad Pinnacle-a dok je iznad fer.</summary>
+    const decimal RecheckNearPct = 2m;
+    readonly Dictionary<(string Feed, Sport Sport), DateTime> _rechecked = [];
+    /// <summary>Poslednji Pinnacle (bet365) spisak po sportu, za uparivanje ponude koju kladionica preuzme sama (StoreFeedAsync).</summary>
+    readonly ConcurrentDictionary<Sport, List<PsEvent>> _lastSharp = new();
+    /// <summary>Upis kvota iz Pinnacle kruga i iz workera kladionica ide jedan po jedan (isti redovi OddsCurrent).</summary>
+    readonly SemaphoreSlim _storeLock = new(1, 1);
+
+    static TeamMatcher.Team2 SharpKeyOf(PsEvent e) => new(e.League, e.Home, e.Away, e.StartTime.ToUniversalTime());
+    static TeamMatcher.Team2 FeedKeyOf(FeedMatch m) => new(m.League, m.Home, m.Away, m.KickoffUtc);
     /// <summary>„Proveri sada“ uzima ponudu dodatnih kladionica staru najviše minut.</summary>
     static readonly TimeSpan ManualMaxAge = TimeSpan.FromMinutes(1);
     /// <summary>Koliko često se uzimaju i mečevi za rano praćenje; ređe, jer to troši dodatne strane.</summary>
@@ -163,6 +180,9 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
                 var other = extra.Select(x => (x.Feed, Pairs: TeamMatcher.Pair(sharp.Events, Key, x.Matches, FeedKey, sport.MaxTimeDiff, sport.People).ToDictionary(p => p.A, p => p.B))).ToList();
                 pairs = sharp.Events.Where(e => moz.ContainsKey(e) || other.Any(o => o.Pairs.ContainsKey(e)))
                     .Select(e => new Found(e, moz.GetValueOrDefault(e), other.Where(o => o.Pairs.ContainsKey(e)).ToDictionary(o => o.Feed, o => o.Pairs[e]))).ToList();
+                _lastSharp[sport] = sharp.Events.ToList();
+                // Kandidat za tip, a ponuda dodatne kladionice nije sveža: kladionica je ponovo preuzima u svom workeru, ovaj krug ne čeka.
+                await RequestRechecksAsync(db, sport, s, pairs, extra, force, ct);
                 // Ponovo samo kad je nešto novo upareno (nova strana kvota)
                 changes += await StoreAsync(db, sport, s, pairs.Where(p => stored.Add($"{p.Sharp.EventId}|{p.Mozzart?.EventId}|{string.Join(',', p.Extra.Values.Select(x => x.Id))}")).ToList(), started, force, ct);
                 await onPage(sport, started);
@@ -294,11 +314,103 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     static int? Header(HttpResponseMessage r, string name) =>
         r.Headers.TryGetValues(name, out var v) && int.TryParse(v.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
 
+    static string MatchIdOf(Sport sport, PsEvent e) => Prefix + (sport.SharpBook == SharpKey ? "" : sport.SharpBook + "-") + e.EventId;
+
+    /// <summary>
+    /// Za svaku dodatnu kladionicu čija je ponuda sporta starija od RecheckAge: ako neki upareni meč u poslednjih AlertWindowHours
+    /// ima kandidata (Candidate), kladionici se javi da sport ponovo preuzme (OddsFeed.RequestRecheck).
+    /// </summary>
+    async Task RequestRechecksAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, List<(OddsFeed Feed, List<FeedMatch> Matches)> extra, bool force, CancellationToken ct)
+    {
+        var now = Now;
+        var soon = pairs.Where(p => p.Extra.Count > 0 && p.Sharp.Live != true && p.Sharp.StartTime.ToUniversalTime() > now + ValueSignals.MinBeforeKickoff
+            && p.Sharp.StartTime.ToUniversalTime() <= now.AddHours(s.AlertWindowHours)).ToList();
+        if (soon.Count == 0) return;
+        var stale = extra.Select((x, i) => (x.Feed, i)).Where(x => x.Feed.Enabled && (x.Feed.InHours || force) && now >= x.Feed.BlockedUntilUtc
+            && x.Feed.LastFetchUtc(sport) is { } at && now - at >= RecheckAge
+            && !(_rechecked.TryGetValue((x.Feed.Key, sport), out var last) && now - last < RecheckAge)).ToList();
+        if (stale.Count == 0) return;
+
+        var ids = soon.Select(p => MatchIdOf(sport, p.Sharp)).ToList();
+        var opening = (await db.OddsCurrent.AsNoTracking().Where(o => ids.Contains(o.MatchId) && o.Bookmaker == sport.SharpBook)
+            .Select(o => new { o.MatchId, o.Market, o.Selection, o.OpeningPrice }).ToListAsync(ct))
+            .ToDictionary(o => (o.MatchId, o.Market, o.Selection), o => o.OpeningPrice);
+        foreach (var (feed, _) in stale)
+        {
+            var why = soon.Where(p => p.Extra.ContainsKey(feed)).Select(p => Candidate(sport, s, p, p.Extra[feed], opening, now)).FirstOrDefault(w => w is not null);
+            if (why is null) continue;
+            _rechecked[(feed.Key, sport)] = now;
+            feed.RequestRecheck(sport, why);
+        }
+    }
+
+    /// <summary>
+    /// Upis ponude koju je kladionica sama ponovo preuzela: uparuje se sa poslednjim Pinnacle spiskom sporta i upisuju se samo njene kvote
+    /// (Pinnacle i Mozzart ostaju kakvi su), samo za mečeve koji već postoje. Vraća broj promena, ili null kad za sport još nema Pinnacle spiska.
+    /// </summary>
+    public async Task<int?> StoreFeedAsync(AppDbContext db, OddsFeed feed, Sport sport, AppSettings s, List<FeedMatch> matches, CancellationToken ct)
+    {
+        if (!_lastSharp.TryGetValue(sport, out var events)) return null;
+        await _storeLock.WaitAsync(ct);
+        try
+        {
+            var now = Now;
+            var changes = 0;
+            foreach (var (e, x) in TeamMatcher.Pair(events, SharpKeyOf, matches, FeedKeyOf, sport.MaxTimeDiff, sport.People).Select(p => (p.A, p.B)))
+            {
+                var start = e.StartTime.ToUniversalTime();
+                if (e.Live == true || start <= now || start > now.AddHours(s.LookaheadHours) || x.KickoffUtc <= now) continue;
+                var id = MatchIdOf(sport, e);
+                if (await db.Matches.FindAsync([id], ct) is null) continue;
+                var full = start <= now.AddHours(s.AlertWindowHours) ? await feed.CompleteAsync(x, ct) : x;
+                if (!Plausible(Winner(sport, e), full.Winner)) continue;
+                var existing = await db.OddsCurrent.Where(o => o.MatchId == id && o.Bookmaker == feed.Key).ToListAsync(ct);
+                changes += Store(db, existing, id, feed.Key, OddsFeed.Prices(sport, full, s), now, full.FetchedUtc);
+                var name = await db.BookEvents.FindAsync([id, feed.Key], ct);
+                if (name is null) db.BookEvents.Add(name = new BookEvent { MatchId = id, Bookmaker = feed.Key });
+                (name.EventId, name.HomeTeam, name.AwayTeam, name.UpdatedUtc) = (full.Id, full.Home, full.Away, now);
+            }
+            await db.SaveChangesAsync(ct);
+            return changes;
+        }
+        finally { _storeLock.Release(); }
+    }
+
+    /// <summary>Opis kandidata za tip (domaća kvota blizu granice, ili pad Pinnacle-a dok je iznad fer), ili null.</summary>
+    string? Candidate(Sport sport, AppSettings s, Found p, FeedMatch fm, Dictionary<(string, string, string), decimal> opening, DateTime now)
+    {
+        var dom = OddsFeed.Prices(sport, fm, s).ToDictionary(x => (x.Market, x.Sel), x => x.Price);
+        var id = MatchIdOf(sport, p.Sharp);
+        foreach (var g in Prices(sport, p.Sharp, s, now).GroupBy(x => x.Market))
+        {
+            var market = g.ToList();
+            if (market.Count < (g.Key == WatcherEngine.Market1X2 ? 3 : 2)) continue;
+            var inv = market.Sum(x => 1m / x.Price);
+            foreach (var o in market.Where(o => o.Price <= s.MaxOddsToTrack))
+            {
+                if (!dom.TryGetValue((o.Market, o.Sel), out var d)) continue;
+                var fair = o.Price * inv;
+                var ev = (d / fair - 1m) * 100m;
+                if (ev >= s.MinDomesticEvPct - RecheckNearPct) return $"{p.Sharp.Home} – {p.Sharp.Away} {o.Sel} {ev:+0.0}% iznad fer";
+                if (ev > 0 && opening.TryGetValue((id, o.Market, o.Sel), out var op) && op > 1m && (1m - o.Price / op) * 100m >= ValueSignals.BigDropPct)
+                    return $"{p.Sharp.Home} – {p.Sharp.Away} {o.Sel} pad Pinnacle-a {(1m - o.Price / op) * 100m:0.0}%";
+            }
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- upis
     /// <summary>Pinnacle meč i isti meč kod domaćih kladionica; bar jedna od njih postoji.</summary>
     record Found(PsEvent Sharp, PsEvent? Mozzart, Dictionary<OddsFeed, FeedMatch> Extra);
 
     async Task<int> StoreAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, DateTime now, bool anyHour, CancellationToken ct)
+    {
+        await _storeLock.WaitAsync(ct);
+        try { return await StoreCoreAsync(db, sport, s, pairs, now, anyHour, ct); }
+        finally { _storeLock.Release(); }
+    }
+
+    async Task<int> StoreCoreAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, DateTime now, bool anyHour, CancellationToken ct)
     {
         // Domaća kladionica kod koje je meč već počeo ili ima sasvim drugačije kvote (verovatno drugi meč) se izostavlja.
         var usable = new List<Found>();

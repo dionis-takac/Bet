@@ -5,8 +5,10 @@ namespace OddsWatcher.Services;
 /// a ne na skriptu, termin se pomera nasumično za do pola minuta, a sportovi se preuzimaju jedan za drugim sa par sekundi razmaka.
 /// Kad Cloudflare blokira ili traži proveru, pauza raste (15, 30, 60 min) dok zahtevi ponovo ne prođu.
 /// </summary>
-public class OddsFeedWorker(OddsFeed feed, WatcherState state, TimeProvider clock, ILogger<OddsFeedWorker> log) : BackgroundService
+public class OddsFeedWorker(OddsFeed feed, WatcherState state, TimeProvider clock, ILogger<OddsFeedWorker> log, WatcherEngine engine) : BackgroundService
 {
+    /// <summary>Najmanji razmak između dva zahteva ka sajtu, i kod ponovne provere, da saobraćaj ostane kao kod otvorenog sajta.</summary>
+    static readonly TimeSpan MinGap = TimeSpan.FromSeconds(20);
     static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(60)];
 
@@ -92,8 +94,41 @@ public class OddsFeedWorker(OddsFeed feed, WatcherState state, TimeProvider cloc
                 lastError = ex.Message;
             }
 
-            try { await Task.Delay(wait, stoppingToken); }
+            try { await WaitWithRechecksAsync(wait, stoppingToken); }
             catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>
+    /// Do sledećeg redovnog preuzimanja: kad Pinnacle krug javi kandidata (OddsFeed.RequestRecheck), taj sport se odmah preuzme ponovo
+    /// i proveri (WatcherEngine.FeedRecheckedAsync), nezavisno od drugih kladionica i od Pinnacle kruga.
+    /// </summary>
+    async Task WaitWithRechecksAsync(TimeSpan wait, CancellationToken ct)
+    {
+        var until = clock.GetUtcNow().UtcDateTime + wait;
+        var last = clock.GetUtcNow().UtcDateTime;
+        while (true)
+        {
+            var left = until - clock.GetUtcNow().UtcDateTime;
+            if (left <= TimeSpan.Zero) return;
+            if (await feed.WaitRecheckAsync(left, ct) is not { } next) return;
+            var (sport, why) = next;
+            if (!feed.InHours || clock.GetUtcNow().UtcDateTime < feed.BlockedUntilUtc) continue;
+            var gap = last + MinGap - clock.GetUtcNow().UtcDateTime;
+            if (gap > TimeSpan.Zero) await Task.Delay(gap, ct);
+            try
+            {
+                var matches = await feed.FetchAsync(sport, ct);
+                last = clock.GetUtcNow().UtcDateTime;
+                await engine.FeedRecheckedAsync(feed, sport, matches, why, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (FeedBlockedException ex)
+            {
+                feed.BlockedUntilUtc = clock.GetUtcNow().UtcDateTime + Backoff[0];
+                log.LogWarning("{Message}; ponovna provera pauzirana {Minutes} min", ex.Message, Backoff[0].TotalMinutes);
+            }
+            catch (Exception ex) { log.LogWarning("{Feed} ponovna provera {Sport}: {Message}", feed.Name, sport.Name, ex.Message); }
         }
     }
 }

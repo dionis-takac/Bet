@@ -70,9 +70,9 @@ builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<MaxBetServic
 builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<StarbetService>());
 builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<SoccerbetService>());
 // AddHostedService bi drugi worker istog tipa preskočio, pa su oba IHostedService.
-builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<MaxBetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
-builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<StarbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
-builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<SoccerbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<MaxBetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>(), sp.GetRequiredService<WatcherEngine>()));
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<StarbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>(), sp.GetRequiredService<WatcherEngine>()));
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<SoccerbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>(), sp.GetRequiredService<WatcherEngine>()));
 builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();

@@ -21,6 +21,9 @@ public class WatcherEngine(
 
     DateTime _lastCleanupUtc = DateTime.MinValue;
 
+    /// <summary>Signali, alarmi i statistika idu jedan po jedan: iz Pinnacle kruga i iz workera kladionica (FeedRecheckedAsync).</summary>
+    readonly SemaphoreSlim _evalLock = new(1, 1);
+
     DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<string> RunCycleAsync(bool manual, CancellationToken ct)
@@ -36,15 +39,20 @@ public class WatcherEngine(
 
         alerts.SentInCycle = valueBets.FoundInCycle = 0;
         var notes = new List<string> { await pulse.RefreshAsync(db, s, (sport, at) => CheckPageAsync(db, s, sport, at, ct), ct, now: manual) };
+        await _evalLock.WaitAsync(ct);
         try
         {
-            await signals.UpdateAsync(db, s, ct);
-            notes.Add(await alerts.EvaluateAsync(db, s, ct));
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u proveri alarma"); notes.Add("alarmi: " + ex.Message); }
+            try
+            {
+                await signals.UpdateAsync(db, s, ct);
+                notes.Add(await alerts.EvaluateAsync(db, s, ct));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u proveri alarma"); notes.Add("alarmi: " + ex.Message); }
 
-        try { notes.Add(await valueBets.RunAsync(db, ct)); }
-        catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u statistici"); notes.Add("statistika: " + ex.Message); }
+            try { notes.Add(await valueBets.RunAsync(db, ct)); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "Greška u statistici"); notes.Add("statistika: " + ex.Message); }
+        }
+        finally { _evalLock.Release(); }
 
         if (Now - _lastCleanupUtc > TimeSpan.FromHours(12))
         {
@@ -63,6 +71,7 @@ public class WatcherEngine(
     /// <summary>Alarm i statistika za mečeve koji su upravo stigli, da ne čekaju ostale strane i sportove.</summary>
     async Task CheckPageAsync(AppDbContext db, AppSettings s, Sport sport, DateTime fetchedUtc, CancellationToken ct)
     {
+        await _evalLock.WaitAsync(ct);
         try
         {
             await signals.UpdatePartialAsync(db, s, sport, fetchedUtc, ct);
@@ -74,6 +83,35 @@ public class WatcherEngine(
             db.ChangeTracker.Clear();
             log.LogError(ex, "Greška u proveri posle strane");
         }
+        finally { _evalLock.Release(); }
+        state.LastUpdateUtc = Now;
+    }
+
+    /// <summary>
+    /// Kladionica je u svom workeru ponovo preuzela sport (kandidat iz Pinnacle kruga): upis samo njenih kvota uz poslednje Pinnacle kvote,
+    /// pa signali, alarmi i statistika za taj sport, bez ijednog PulseScore poziva.
+    /// </summary>
+    public async Task FeedRecheckedAsync(OddsFeed feed, Sport sport, List<FeedMatch> matches, string why, CancellationToken ct)
+    {
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        var s = await db.Settings.AsNoTracking().SingleAsync(ct);
+        if (s.Paused || pulse.LastFetchUtc(sport) is not { } at) return;
+        await _evalLock.WaitAsync(ct);
+        try
+        {
+            var changes = await pulse.StoreFeedAsync(db, feed, sport, s, matches, ct);
+            if (changes is null) return;
+            await signals.UpdatePartialAsync(db, s, sport, at, ct);
+            var sent = await alerts.EvaluateAsync(db, s, ct);
+            await valueBets.RecordAsync(db, ct);
+            log.LogInformation("{Feed} {Sport}: ponovna provera ({Why}), {Changes} promena | {Alerts}", feed.Name, sport.Name, why, changes, sent);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            db.ChangeTracker.Clear();
+            log.LogError(ex, "{Feed}: greška u ponovnoj proveri", feed.Name);
+        }
+        finally { _evalLock.Release(); }
         state.LastUpdateUtc = Now;
     }
 

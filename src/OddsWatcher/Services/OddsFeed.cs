@@ -70,6 +70,30 @@ public abstract class OddsFeed(IConfiguration config, SettingsCache settings, Ti
         return $"{Name}: {ok}{hours}{via}{(LastError is null ? "" : $" · greška: {LastError}")}{blocked}";
     }
 
+    readonly ConcurrentDictionary<Sport, string> _recheck = new();
+    readonly SemaphoreSlim _recheckSignal = new(0);
+
+    /// <summary>
+    /// Pinnacle krug je našao kandidata za tip, a ova ponuda nije sveža: OddsFeedWorker ove kladionice je odmah, sam za sebe, preuzima ponovo
+    /// (WatcherEngine.FeedRecheckedAsync), a Pinnacle krug ne čeka. Isti sport na čekanju se ne dodaje dvaput.
+    /// </summary>
+    public void RequestRecheck(Sport sport, string why)
+    {
+        if (_recheck.TryAdd(sport, why)) _recheckSignal.Release();
+    }
+
+    /// <summary>Sledeći traženi sport i razlog, ili null kad istekne timeout.</summary>
+    public async Task<(Sport Sport, string Why)?> WaitRecheckAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (timeout <= TimeSpan.Zero || !await _recheckSignal.WaitAsync(timeout, ct)) return null;
+        foreach (var sport in _recheck.Keys)
+            if (_recheck.TryRemove(sport, out var why)) return (sport, why);
+        return null;
+    }
+
+    /// <summary>Kad je ponuda sporta poslednji put preuzeta, ili null ako još nije.</summary>
+    public DateTime? LastFetchUtc(Sport sport) => _latest.TryGetValue(sport, out var x) ? x.FetchedUtc : null;
+
     /// <summary>Poslednja ponuda sporta, ili prazno ako je starija od maxAge (preuzimanje ne radi ili je blokirano).</summary>
     public List<FeedMatch> Fresh(Sport sport, TimeSpan maxAge) =>
         _latest.TryGetValue(sport, out var x) && Now - x.FetchedUtc <= maxAge ? x.Matches : [];
