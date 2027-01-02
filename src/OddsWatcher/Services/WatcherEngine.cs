@@ -88,10 +88,10 @@ public class WatcherEngine(
     }
 
     /// <summary>
-    /// Kladionica je u svom workeru ponovo preuzela sport (kandidat iz Pinnacle kruga): upis samo njenih kvota uz poslednje Pinnacle kvote,
-    /// pa signali, alarmi i statistika za taj sport, bez ijednog PulseScore poziva.
+    /// Kladionica je u svom workeru preuzela sport (redovno, why = null, ili ponovna provera kandidata iz Pinnacle kruga): upis samo njenih kvota
+    /// uz poslednje Pinnacle kvote, pa signali, alarmi i statistika za taj sport, bez ijednog PulseScore poziva.
     /// </summary>
-    public async Task FeedRecheckedAsync(OddsFeed feed, Sport sport, List<FeedMatch> matches, string why, CancellationToken ct)
+    public async Task FeedRecheckedAsync(OddsFeed feed, Sport sport, List<FeedMatch> matches, string? why, CancellationToken ct)
     {
         await using var db = await dbf.CreateDbContextAsync(ct);
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
@@ -102,9 +102,11 @@ public class WatcherEngine(
             var changes = await pulse.StoreFeedAsync(db, feed, sport, s, matches, ct);
             if (changes is null) return;
             await signals.UpdatePartialAsync(db, s, sport, at, ct);
+            var before = alerts.SentInCycle;
             var sent = await alerts.EvaluateAsync(db, s, ct);
             await valueBets.RecordAsync(db, ct);
-            log.LogInformation("{Feed} {Sport}: ponovna provera ({Why}), {Changes} promena | {Alerts}", feed.Name, sport.Name, why, changes, sent);
+            if (why is not null || alerts.SentInCycle > before || sent.Contains("(Shin):"))
+                log.LogInformation("{Feed} {Sport}: {Kind}, {Changes} promena | {Alerts}", feed.Name, sport.Name, why is null ? "redovno preuzimanje" : $"ponovna provera ({why})", changes, sent);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

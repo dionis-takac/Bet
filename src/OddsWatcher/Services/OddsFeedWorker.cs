@@ -68,7 +68,10 @@ public class OddsFeedWorker(OddsFeed feed, WatcherState state, TimeProvider cloc
                 foreach (var sport in Sport.All.Where(feed.Sports.Contains))
                 {
                     if (counts.Count > 0) await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2000, 6000)), stoppingToken);
-                    counts.Add($"{sport.Icon} {(await feed.FetchAsync(sport, stoppingToken)).Count}");
+                    var matches = await feed.FetchAsync(sport, stoppingToken);
+                    counts.Add($"{sport.Icon} {matches.Count}");
+                    // Odmah upis i provera tipova za ovaj sport, ne tek u sledećem Pinnacle krugu.
+                    await engine.FeedRecheckedAsync(feed, sport, matches, null, stoppingToken);
                 }
                 if (blocked > 0 || lastError is not null) state.Add($"{feed.Name}: zahtevi ponovo prolaze.");
                 lastError = null;
