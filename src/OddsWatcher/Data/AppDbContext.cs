@@ -32,7 +32,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<OddsSnapshot>().Property(x => x.Price).HasPrecision(8, 3);
         b.Entity<OddsSnapshot>().Property(x => x.Point).HasPrecision(6, 2);
 
-        b.Entity<AlertSent>().HasIndex(x => new { x.MatchId, x.Market, x.Selection, x.ThresholdPct, x.Direction }).IsUnique();
+        // Jednom po meču i ishodu u svakom kanalu (Channel null = Mozzart alarm).
+        b.Entity<AlertSent>().HasIndex(x => new { x.MatchId, x.Market, x.Selection, x.ThresholdPct, x.Direction, x.Channel }).IsUnique();
         b.Entity<AlertSent>().HasIndex(x => x.SentUtc);
         foreach (var p in new[] { nameof(AlertSent.ReferencePrice), nameof(AlertSent.SharpPrice), nameof(AlertSent.DomesticPrice) })
             b.Entity<AlertSent>().Property(p).HasPrecision(8, 3);

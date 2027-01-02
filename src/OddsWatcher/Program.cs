@@ -187,6 +187,13 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH('AlertsSent', 'Channel') IS NULL
         ALTER TABLE [AlertsSent] ADD [Channel] nvarchar(20) NULL;
 
+        -- Jedinstvenost i po kanalu: isti ishod sme da ode i kao Mozzart alarm i u MaxBet i Soccerbet kanal.
+        IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertsSent_MatchId_Market_Selection_ThresholdPct_Direction' AND object_id = OBJECT_ID('AlertsSent'))
+        DROP INDEX [IX_AlertsSent_MatchId_Market_Selection_ThresholdPct_Direction] ON [AlertsSent];
+
+        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AlertsSent_MatchId_Market_Selection_ThresholdPct_Direction_Channel' AND object_id = OBJECT_ID('AlertsSent'))
+        CREATE UNIQUE INDEX [IX_AlertsSent_MatchId_Market_Selection_ThresholdPct_Direction_Channel] ON [AlertsSent] ([MatchId], [Market], [Selection], [ThresholdPct], [Direction], [Channel]);
+
         IF COL_LENGTH('AlertsSent', 'MessageId') IS NULL
         ALTER TABLE [AlertsSent] ADD [ChatId] nvarchar(100) NULL, [MessageId] bigint NULL, [ResultSentUtc] datetime2 NULL;
 

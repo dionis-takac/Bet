@@ -64,21 +64,11 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
 
-            var msgId = await telegram.SendMessageAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, null, await NamesAsync(db, x, ct)), ct);
-            var delivered = msgId is not null;
-            // Ako je Telegram podešen a slanje nije uspelo – ne upisuj, pokušaće ponovo sledećeg ciklusa.
-            if (!delivered && telegram.IsConfigured && !string.IsNullOrWhiteSpace(s.TelegramChatId)) { failed++; continue; }
-
-            db.AlertsSent.Add(new AlertSent
-            {
-                MatchId = o.MatchId, Market = o.Market, Selection = o.Selection,
-                ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
-                ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
-                ChatId = delivered ? s.TelegramChatId : null, MessageId = msgId is > 0 ? msgId : null,
-            });
-            await db.SaveChangesAsync(ct);
+            var html = BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, null, await NamesAsync(db, x, ct));
+            var delivered = await SendOnceAsync(db, NewAlert(x, null), s.TelegramChatId, html, ct);
+            if (delivered is null) { failed++; continue; }
             SentInCycle++;
-            state.Add($"Alarm {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer");
+            state.Add($"Alarm {(delivered == true ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer");
         }
         return $"alarmi: {SentInCycle} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting + shin;
     }
@@ -97,24 +87,49 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         {
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
-            var msgId = await telegram.SendMessageAsync(chatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
-            var delivered = msgId is not null;
-            if (!delivered && telegram.IsConfigured) { failed++; continue; }
-            db.AlertsSent.Add(new AlertSent
-            {
-                MatchId = o.MatchId, Market = o.Market, Selection = o.Selection, Channel = channel,
-                ChatId = delivered ? chatId : null, MessageId = msgId is > 0 ? msgId : null,
-                ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
-                ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
-            });
-            await db.SaveChangesAsync(ct);
+            var html = BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct));
+            var delivered = await SendOnceAsync(db, NewAlert(x, channel), chatId, html, ct);
+            if (delivered is null) { failed++; continue; }
             count++;
-            state.Add($"{title} {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer (Shin)");
+            state.Add($"{title} {(delivered == true ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer (Shin)");
         }
         return count + failed == 0 ? "" : $" | {title}: {count} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "");
     }
 
     /// <param name="method">null = ravnomerno skidanje marže (alarm); inače naziv metoda za fer kvotu (Shin).</param>
+    AlertSent NewAlert(ValueSignal x, string? channel) => new()
+    {
+        MatchId = x.Sharp.MatchId, Market = x.Sharp.Market, Selection = x.Sharp.Selection, Channel = channel,
+        ReferencePrice = x.Sharp.OpeningPrice, SharpPrice = x.Sharp.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
+        ChangePct = Math.Round((x.Sharp.Price / x.Sharp.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime,
+    };
+
+    /// <summary>
+    /// Upis pa slanje, da poruka ne može da ode dvaput: ako upis ne uspe (već poslato u ovaj kanal), ne šalje se ništa.
+    /// Vraća da li je stiglo; null kad slanje nije uspelo a Telegram je podešen (upis se briše, pokušaće ponovo sledećeg kruga)
+    /// ili kad je upis odbijen.
+    /// </summary>
+    async Task<bool?> SendOnceAsync(AppDbContext db, AlertSent a, string chatId, string html, CancellationToken ct)
+    {
+        db.AlertsSent.Add(a);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            db.Entry(a).State = EntityState.Detached; // ne sme da ostane u kontekstu i obori sledeći upis
+            return null;
+        }
+        var msgId = await telegram.SendMessageAsync(chatId, html, ct);
+        if (msgId is null && telegram.IsConfigured && !string.IsNullOrWhiteSpace(chatId))
+        {
+            db.AlertsSent.Remove(a);
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
+        (a.Delivered, a.ChatId, a.MessageId) = (msgId is not null, msgId is not null ? chatId : null, msgId is > 0 ? msgId : null);
+        await db.SaveChangesAsync(ct);
+        return a.Delivered;
+    }
+
     static Task<BookEvent?> NamesAsync(AppDbContext db, ValueSignal x, CancellationToken ct) =>
         db.BookEvents.AsNoTracking().FirstOrDefaultAsync(e => e.MatchId == x.Match.Id && e.Bookmaker == x.Domestic.Bookmaker, ct);
 
