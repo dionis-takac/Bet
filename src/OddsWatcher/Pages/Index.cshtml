@@ -40,6 +40,8 @@ else if (Model.Pulse.LastError is string err)
     var broken = limitHit || Model.Pulse.LastError is not null || !Model.Pulse.IsConfigured;
     var (dot, status) = Model.S.Paused ? ("#dc9a00", "Pauzirano") : broken ? ("#b42318", "Ne radi") : ("#087443", "Prati kvote");
     var plays = Model.Plays();
+    // „Sve“: isti tip (meč i ishod) kod više kladionica samo jednom, sa najvećom kvotom; ostale su navedene ispod.
+    var groups = plays.GroupBy(p => (p.Row.Match.Id, p.Market, p.Sel)).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Price).ToList());
 }
 <div class="status">
     <div><span class="dot" style="background: @dot"></span><b>@status</b></div>
@@ -59,7 +61,7 @@ else if (Model.Pulse.LastError is string err)
 else
 {
     <nav class="seg mb-3 play-filter" aria-label="Kladionica">
-        <button type="button" data-book="" class="active">Sve <span class="text-muted">@plays.Count</span></button>
+        <button type="button" data-book="" class="active" title="Isti tip kod više kladionica jednom, sa najvećom kvotom">Sve <span class="text-muted">@groups.Count</span></button>
         @foreach (var bk in PulseScoreService.DomesticKeys)
         {
             <button type="button" data-book="@bk">@PulseScoreService.BookName(bk) <span class="text-muted">@plays.Count(p => p.Book == bk)</span></button>
@@ -70,7 +72,9 @@ else
     @foreach (var x in plays)
     {
         var m = x.Row.Match;
-        <div class="col-md-6 col-xl-4 play-col" data-book="@x.Book"><div class="play-card">
+        var group = groups[(m.Id, x.Market, x.Sel)];
+        var others = group.Where(p => p != x).ToList();
+        <div class="col-md-6 col-xl-4 play-col" data-book="@x.Book" data-best="@(group[0] == x ? "1" : "")"><div class="play-card">
             <div class="soft">@x.Row.Sport.Icon @x.Row.League</div>
             <div class="match">@m.HomeTeam – @m.AwayTeam</div>
             <div class="soft">Počinje u @x.Row.KickoffLocal.ToString("HH:mm"), <b data-kick="@Kick(m)"></b></div>
@@ -91,6 +95,10 @@ else
                     <a class="btn btn-sm btn-primary" href="@url" target="_blank" rel="noopener">Otvori @PulseScoreService.BookName(domBook) ↗</a>
                 }
             </div>
+            @if (group[0] == x && others.Count > 0)
+            {
+                <div class="play-others soft small">Najveća kvota. Isti tip i kod: @string.Join(", ", others.Select(o => $"{PulseScoreService.BookName(o.Book)} {o.Price:0.00}"))</div>
+            }
             <div class="rule">@PulseScoreService.BookName(x.Book) je <b>@x.Ev.ToString("0.0")%</b> iznad fer kvote@(x.Method is null ? "" : $" ({x.Method})"). Igraj samo ako je kvota bar <b>@x.MinPrice.ToString("0.00")</b>.</div>
         </div></div>
     }
@@ -231,10 +239,12 @@ else
     function applyPlayFilter() {
         let shown = 0;
         for (const c of document.querySelectorAll(".play-col")) {
-            const ok = !playBook || c.dataset.book === playBook;
+            const ok = playBook ? c.dataset.book === playBook : c.dataset.best === "1";
             c.hidden = !ok;
             if (ok) shown++;
         }
+        // Spisak ostalih kladionica ima smisla samo u „Sve“
+        for (const o of document.querySelectorAll(".play-others")) o.hidden = !!playBook;
         for (const b of document.querySelectorAll(".play-filter button")) b.classList.toggle("active", b.dataset.book === playBook);
         const none = document.getElementById("play-none");
         if (none) none.hidden = shown > 0 || document.querySelectorAll(".play-col").length === 0;
