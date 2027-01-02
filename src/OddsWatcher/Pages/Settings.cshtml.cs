@@ -36,6 +36,7 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         S.Paused = cur.Paused;
         S.TelegramChatId = S.TelegramChatId.Trim();
         S.TelegramChatIdShinMaxBet = (S.TelegramChatIdShinMaxBet ?? "").Trim();
+        S.TelegramChatIdShinSoccerbet = (S.TelegramChatIdShinSoccerbet ?? "").Trim();
         db.Entry(cur).CurrentValues.SetValues(S);
         await db.SaveChangesAsync(ct);
         TempData["Msg"] = "Podešavanja su sačuvana.";
@@ -65,13 +66,17 @@ public class SettingsModel(IDbContextFactory<AppDbContext> dbf, TelegramNotifier
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostTestShinAsync(CancellationToken ct)
+    public async Task<IActionResult> OnPostTestShinAsync(string? book, CancellationToken ct)
     {
         await using var db = await dbf.CreateDbContextAsync(ct);
         var s = await db.Settings.AsNoTracking().SingleAsync(ct);
-        var ok = !string.IsNullOrWhiteSpace(s.TelegramChatIdShinMaxBet) && await telegram.SendAsync(s.TelegramChatIdShinMaxBet,
-            $"✅ <b>OddsWatcher</b> test poruka.\nKanal: MaxBet bar {s.MinDomesticEvPct:0.#}% iznad Pinnacle fer kvote po Shin metodu", ct);
-        TempData["Msg"] = ok ? "Test poruka poslata u Shin MaxBet kanal." : "Slanje nije uspelo – sačuvaj chat ID kanala i proveri da je bot administrator kanala.";
+        var c = AlertService.ShinChannels.FirstOrDefault(x => x.Book == book);
+        if (c.Channel is null) c = AlertService.ShinChannels[0];
+        var name = PulseScoreService.BookName(c.Book);
+        var chat = c.Chat(s);
+        var ok = !string.IsNullOrWhiteSpace(chat) && await telegram.SendAsync(chat,
+            $"✅ <b>OddsWatcher</b> test poruka.\nKanal: {name} bar {s.MinDomesticEvPct:0.#}% iznad Pinnacle fer kvote po Shin metodu", ct);
+        TempData["Msg"] = ok ? $"Test poruka poslata u Shin {name} kanal." : "Slanje nije uspelo – sačuvaj chat ID kanala i proveri da je bot administrator kanala.";
         return RedirectToPage();
     }
 }

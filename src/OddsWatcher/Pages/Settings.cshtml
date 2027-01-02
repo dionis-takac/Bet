@@ -78,6 +78,11 @@
                 <input asp-for="S.TelegramChatIdShinMaxBet" class="form-control" placeholder="prazno = ne šalje se; kanal: -100…" />
                 <div class="form-text">MaxBet kvota bar @Model.S.MinDomesticEvPct.ToString("0.#")% iznad Pinnacle fer kvote po Shin metodu (lista „Shin · MaxBet“), jedna poruka po meču. Dodaj bota u kanal kao administratora, napiši poruku u kanalu, pa „Pronađi chat ID“.</div>
             </div>
+            <div class="mb-3">
+                <label class="form-label">Kanal: Soccerbet po Shin metodu</label>
+                <input asp-for="S.TelegramChatIdShinSoccerbet" class="form-control" placeholder="prazno = ne šalje se; kanal: -100…" />
+                <div class="form-text">Isto pravilo za Soccerbet (lista „Shin · Soccerbet“).</div>
+            </div>
             @if (Model.Chats.Count > 0)
             {
                 <ul class="small">
@@ -87,7 +92,8 @@
             <div class="d-flex gap-2">
                 <button asp-page-handler="FindChats" class="btn btn-outline-secondary btn-sm" formnovalidate>Pronađi chat ID</button>
                 <button asp-page-handler="Test" class="btn btn-outline-secondary btn-sm" formnovalidate>Pošalji test poruku</button>
-                <button asp-page-handler="TestShin" class="btn btn-outline-secondary btn-sm" formnovalidate>Test: Shin MaxBet kanal</button>
+                <button asp-page-handler="TestShin" asp-route-book="maxbet" class="btn btn-outline-secondary btn-sm" formnovalidate>Test: Shin MaxBet kanal</button>
+                <button asp-page-handler="TestShin" asp-route-book="soccerbet" class="btn btn-outline-secondary btn-sm" formnovalidate>Test: Shin Soccerbet kanal</button>
             </div>
         </div></div>
     </div>

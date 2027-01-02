@@ -61,14 +61,18 @@ void AddFeedClient(string name, string section, string baseUrl, string accept, s
 AddFeedClient(nameof(MaxBetService), "MaxBet", "https://www.maxbet.rs/restapi/", "application/json, text/plain, */*", MaxBetService.Referer);
 // Starbet stranu zove jQuery-jem, pa i ovo zaglavlje Accept.
 AddFeedClient(nameof(StarbetService), "Starbet", "https://starbet.rs/", "application/json, text/javascript, */*; q=0.01", StarbetService.Page);
+AddFeedClient(nameof(SoccerbetService), "Soccerbet", "https://www.soccerbet.rs/restapi/", "application/json, text/plain, */*", SoccerbetService.Referer);
 builder.Services.AddSingleton<SettingsCache>();
 builder.Services.AddSingleton<MaxBetService>();
 builder.Services.AddSingleton<StarbetService>();
+builder.Services.AddSingleton<SoccerbetService>();
 builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<MaxBetService>());
 builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<StarbetService>());
+builder.Services.AddSingleton<OddsFeed>(sp => sp.GetRequiredService<SoccerbetService>());
 // AddHostedService bi drugi worker istog tipa preskočio, pa su oba IHostedService.
 builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<MaxBetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
 builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<StarbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
+builder.Services.AddSingleton<IHostedService>(sp => new OddsFeedWorker(sp.GetRequiredService<SoccerbetService>(), sp.GetRequiredService<WatcherState>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<OddsFeedWorker>>()));
 builder.Services.AddSingleton<ValueSignals>();
 builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();
@@ -176,6 +180,9 @@ using (var scope = app.Services.CreateScope())
 
         IF COL_LENGTH('Settings', 'TelegramChatIdShinMaxBet') IS NULL
         ALTER TABLE [Settings] ADD [TelegramChatIdShinMaxBet] nvarchar(100) NOT NULL DEFAULT '';
+
+        IF COL_LENGTH('Settings', 'TelegramChatIdShinSoccerbet') IS NULL
+        ALTER TABLE [Settings] ADD [TelegramChatIdShinSoccerbet] nvarchar(100) NOT NULL DEFAULT '';
 
         IF COL_LENGTH('AlertsSent', 'Channel') IS NULL
         ALTER TABLE [AlertsSent] ADD [Channel] nvarchar(20) NULL;

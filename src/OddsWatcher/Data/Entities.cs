@@ -86,7 +86,7 @@ public class AlertSent
     public decimal ChangePct { get; set; }
     public DateTime SentUtc { get; set; }
     public bool Delivered { get; set; }
-    /// <summary>null = Mozzart alarm; "shin-maxbet" = poseban kanal za MaxBet po Shin metodu.</summary>
+    /// <summary>null = Mozzart alarm; "shin-maxbet" / "shin-soccerbet" = poseban kanal za tu kladionicu po Shin metodu.</summary>
     [MaxLength(20)] public string? Channel { get; set; }
     /// <summary>Čet i ID poslate poruke, da rezultat posle meča stigne kao odgovor ispod nje (TipResultsWorker).</summary>
     [MaxLength(100)] public string? ChatId { get; set; }
@@ -102,6 +102,7 @@ public enum BetKind
     ShinMozzart = 4, PowerMozzart = 5, ShinMaxBet = 6, PowerMaxBet = 7, ShinStarbet = 8, PowerStarbet = 9,
     /// <summary>Posle naglog pada Pinnacle kvote (bar ValueSignals.BigDropPct), dok je kvota kladionice i dalje iznad Pinnacle fer kvote.</summary>
     DropMozzart = 10, DropMaxBet = 11, DropStarbet = 12,
+    Soccerbet = 13, ShinSoccerbet = 14, PowerSoccerbet = 15, DropSoccerbet = 16,
 }
 
 public static class BetKinds
@@ -111,6 +112,7 @@ public static class BetKinds
     {
         Services.PulseScoreService.MaxBetKey => BetKind.MaxBet,
         Services.PulseScoreService.StarbetKey => BetKind.Starbet,
+        Services.PulseScoreService.SoccerbetKey => BetKind.Soccerbet,
         _ => throw new ArgumentOutOfRangeException(nameof(book), book, "nije kladionica koja se samo prati"),
     };
 
@@ -119,6 +121,7 @@ public static class BetKinds
     {
         BetKind.MaxBet or BetKind.ShinMaxBet or BetKind.PowerMaxBet or BetKind.DropMaxBet => Services.PulseScoreService.MaxBetKey,
         BetKind.Starbet or BetKind.ShinStarbet or BetKind.PowerStarbet or BetKind.DropStarbet => Services.PulseScoreService.StarbetKey,
+        BetKind.Soccerbet or BetKind.ShinSoccerbet or BetKind.PowerSoccerbet or BetKind.DropSoccerbet => Services.PulseScoreService.SoccerbetKey,
         BetKind.ShinMozzart or BetKind.PowerMozzart or BetKind.DropMozzart => Services.PulseScoreService.MozzartKey,
         _ => null,
     };
@@ -126,9 +129,9 @@ public static class BetKinds
     /// <summary>"Shin", "Power" ili "Drop" za te liste, inače null.</summary>
     public static string? Method(BetKind kind) => kind switch
     {
-        BetKind.ShinMozzart or BetKind.ShinMaxBet or BetKind.ShinStarbet => "Shin",
-        BetKind.PowerMozzart or BetKind.PowerMaxBet or BetKind.PowerStarbet => "Power",
-        BetKind.DropMozzart or BetKind.DropMaxBet or BetKind.DropStarbet => "Drop",
+        BetKind.ShinMozzart or BetKind.ShinMaxBet or BetKind.ShinStarbet or BetKind.ShinSoccerbet => "Shin",
+        BetKind.PowerMozzart or BetKind.PowerMaxBet or BetKind.PowerStarbet or BetKind.PowerSoccerbet => "Power",
+        BetKind.DropMozzart or BetKind.DropMaxBet or BetKind.DropStarbet or BetKind.DropSoccerbet => "Drop",
         _ => null,
     };
 
@@ -137,12 +140,15 @@ public static class BetKinds
     {
         ("Drop", Services.PulseScoreService.MaxBetKey) => BetKind.DropMaxBet,
         ("Drop", Services.PulseScoreService.StarbetKey) => BetKind.DropStarbet,
+        ("Drop", Services.PulseScoreService.SoccerbetKey) => BetKind.DropSoccerbet,
         ("Drop", _) => BetKind.DropMozzart,
         ("Shin", Services.PulseScoreService.MaxBetKey) => BetKind.ShinMaxBet,
         ("Shin", Services.PulseScoreService.StarbetKey) => BetKind.ShinStarbet,
+        ("Shin", Services.PulseScoreService.SoccerbetKey) => BetKind.ShinSoccerbet,
         ("Shin", _) => BetKind.ShinMozzart,
         (_, Services.PulseScoreService.MaxBetKey) => BetKind.PowerMaxBet,
         (_, Services.PulseScoreService.StarbetKey) => BetKind.PowerStarbet,
+        (_, Services.PulseScoreService.SoccerbetKey) => BetKind.PowerSoccerbet,
         _ => BetKind.PowerMozzart,
     };
 }
@@ -236,6 +242,8 @@ public class AppSettings
     [MaxLength(100)] public string TelegramChatId { get; set; } = "";
     /// <summary>Poseban kanal za MaxBet kvote bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin metodu (lista „Shin · MaxBet“); prazno = ne šalje se.</summary>
     [MaxLength(100)] public string TelegramChatIdShinMaxBet { get; set; } = "";
+    /// <summary>Isto za Soccerbet (lista „Shin · Soccerbet“); prazno = ne šalje se.</summary>
+    [MaxLength(100)] public string TelegramChatIdShinSoccerbet { get; set; } = "";
     /// <summary>Nedelja (ISO, npr. 2027-W02) za koju je nedeljni presek već poslat.</summary>
     [MaxLength(10)] public string WeeklySummaryWeek { get; set; } = "";
 

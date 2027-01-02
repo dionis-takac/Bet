@@ -36,6 +36,9 @@ services:
       MaxBet__Proxy: ${MAXBET_PROXY:-}
       Starbet__Enabled: ${STARBET_ENABLED:-false}
       Starbet__Proxy: ${STARBET_PROXY:-}
+      # Soccerbet nije iza Cloudflare-a: ide direktno sa servera.
+      Soccerbet__Enabled: ${SOCCERBET_ENABLED:-true}
+      Soccerbet__Proxy: ${SOCCERBET_PROXY:-}
     extra_hosts:
       # Server gledan iz kontejnera; na toj adresi (172.17.0.1) sluša tunel.
       - "host.docker.internal:host-gateway"

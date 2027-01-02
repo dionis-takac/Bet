@@ -34,8 +34,9 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     public const string MozzartKey = "mozzart.ps";
     public const string MaxBetKey = "maxbet";
     public const string StarbetKey = "starbet";
+    public const string SoccerbetKey = "soccerbet";
     /// <summary>Domaće kladionice; poredi se ona sa većom kvotom.</summary>
-    public static readonly string[] DomesticKeys = [MozzartKey, MaxBetKey, StarbetKey];
+    public static readonly string[] DomesticKeys = [MozzartKey, MaxBetKey, StarbetKey, SoccerbetKey];
 
     /// <summary>Strana sa sportskom ponudom kladionice (link uz „Igraj sada“ i u poruci); tačan meč se traži po imenu tima.</summary>
     public static string? BookUrl(string book) => book switch
@@ -43,16 +44,18 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
         MozzartKey or "mozzart" => "https://www.mozzartbet.com/sr/kladjenje",
         MaxBetKey => "https://www.maxbet.rs/sr/sportsko-kladjenje",
         StarbetKey => "https://starbet.rs/Oblozuvanje.aspx",
+        SoccerbetKey => "https://www.soccerbet.rs/",
         _ => null,
     };
     /// <summary>Domaće kladionice koje se samo prate (evidencija, bez alarma).</summary>
-    public static readonly string[] TrackedKeys = [MaxBetKey, StarbetKey];
+    public static readonly string[] TrackedKeys = [MaxBetKey, StarbetKey, SoccerbetKey];
     /// <summary>Naziv za prikaz; starije opklade imaju "mozzart" bez sufiksa.</summary>
     public static string BookName(string? key) => key switch
     {
         MozzartKey or "mozzart" => "Mozzart",
         MaxBetKey => "MaxBet",
         StarbetKey => "Starbet",
+        SoccerbetKey => "Soccerbet",
         _ => key ?? "",
     };
     /// <summary>Kratka oznaka i CSS klasa (boja) kladionice na stranama: Mozzart narandžasto, MaxBet plavo, Starbet ružičasto.</summary>
@@ -60,6 +63,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     {
         MaxBetKey => ("Max", "MB", "oc-max"),
         StarbetKey => ("Star", "SB", "oc-star"),
+        SoccerbetKey => ("Soc", "SC", "oc-soc"),
         _ => ("Moz", "M", "oc-moz"),
     };
     /// <summary>Prefiks za ID meča i lige.</summary>

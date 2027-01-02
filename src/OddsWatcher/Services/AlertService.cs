@@ -8,7 +8,7 @@ namespace OddsWatcher.Services;
 
 /// <summary>
 /// Šalje Telegram poruku za signale (ValueSignals), najviše jednu po meču: za ishod sa najvećim plusom.
-/// Mozzart alarm ide u TelegramChatId; MaxBet po Shin metodu (ValueSignals.Shin) u poseban kanal TelegramChatIdShinMaxBet, ako je podešen.
+/// Mozzart alarm ide u TelegramChatId; MaxBet i Soccerbet po Shin metodu (ValueSignals.Shin) u svoje kanale (ShinChannels), ako su podešeni.
 /// </summary>
 public class AlertService(TelegramNotifier telegram, ValueSignals signals, WatcherState state, TimeProvider clock)
 {
@@ -18,6 +18,16 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
     public int SentInCycle { get; set; }
 
     public const string ShinMaxBetChannel = "shin-maxbet";
+    public const string ShinSoccerbetChannel = "shin-soccerbet";
+
+    /// <summary>Posebni kanali po Shin metodu: oznaka u AlertsSent, kladionica, čet iz Podešavanja i naziv.</summary>
+    public static readonly (string Channel, string Book, Func<AppSettings, string> Chat, string Title)[] ShinChannels =
+    [
+        (ShinMaxBetChannel, PulseScoreService.MaxBetKey, s => s.TelegramChatIdShinMaxBet, "MaxBet (Shin)"),
+        (ShinSoccerbetChannel, PulseScoreService.SoccerbetKey, s => s.TelegramChatIdShinSoccerbet, "Soccerbet (Shin)"),
+    ];
+
+    public static bool IsShin(string? channel) => channel is not null && channel.StartsWith("shin-");
 
     public static string SelectionLabel(string market, string sel) => (market, sel) switch
     {
@@ -37,7 +47,9 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
     {
         if (s.MinDomesticEvPct <= 0) return "alarmi: podesi koliko % iznad fer kvote";
         var waiting = signals.Waiting > 0 ? $", {signals.Waiting} na čekanju" : "";
-        var shin = string.IsNullOrWhiteSpace(s.TelegramChatIdShinMaxBet) ? "" : await SendShinMaxBetAsync(db, s, ct);
+        var shin = "";
+        foreach (var (channel, book, chat, title) in ShinChannels)
+            if (!string.IsNullOrWhiteSpace(chat(s))) shin += await SendShinAsync(db, s, channel, book, chat(s), title, ct);
         if (signals.Current.Count == 0 && SentInCycle == 0) return "alarmi: 0" + waiting + shin;
 
         var ids = signals.Current.Select(x => x.Match.Id).Distinct().ToList();
@@ -71,13 +83,13 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         return $"alarmi: {SentInCycle} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "") + waiting + shin;
     }
 
-    /// <summary>Poseban kanal: MaxBet po Shin metodu, isto pravilo kao lista „Shin · MaxBet“ (jedna poruka po meču).</summary>
-    async Task<string> SendShinMaxBetAsync(AppDbContext db, AppSettings s, CancellationToken ct)
+    /// <summary>Poseban kanal: kladionica po Shin metodu, isto pravilo kao lista „Shin · kladionica“ (jedna poruka po meču).</summary>
+    async Task<string> SendShinAsync(AppDbContext db, AppSettings s, string channel, string book, string chatId, string title, CancellationToken ct)
     {
-        var list = signals.Shin.Where(x => x.Domestic.Bookmaker == PulseScoreService.MaxBetKey).ToList();
+        var list = signals.Shin.Where(x => x.Domestic.Bookmaker == book).ToList();
         if (list.Count == 0) return "";
         var ids = list.Select(x => x.Match.Id).Distinct().ToList();
-        var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.Channel == ShinMaxBetChannel).Select(a => a.MatchId).ToListAsync(ct)).ToHashSet();
+        var sent = (await db.AlertsSent.Where(a => ids.Contains(a.MatchId) && a.Channel == channel).Select(a => a.MatchId).ToListAsync(ct)).ToHashSet();
         var titles = await db.Leagues.ToDictionaryAsync(l => l.SportKey, l => l.Title, ct);
         var tz = TimeHelper.Zone(s.TimeZoneId);
         var (count, failed) = (0, 0);
@@ -85,21 +97,21 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         {
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
-            var msgId = await telegram.SendMessageAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
+            var msgId = await telegram.SendMessageAsync(chatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
             var delivered = msgId is not null;
             if (!delivered && telegram.IsConfigured) { failed++; continue; }
             db.AlertsSent.Add(new AlertSent
             {
-                MatchId = o.MatchId, Market = o.Market, Selection = o.Selection, Channel = ShinMaxBetChannel,
-                ChatId = delivered ? s.TelegramChatIdShinMaxBet : null, MessageId = msgId is > 0 ? msgId : null,
+                MatchId = o.MatchId, Market = o.Market, Selection = o.Selection, Channel = channel,
+                ChatId = delivered ? chatId : null, MessageId = msgId is > 0 ? msgId : null,
                 ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
                 ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
             });
             await db.SaveChangesAsync(ct);
             count++;
-            state.Add($"Shin MaxBet {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer (Shin)");
+            state.Add($"{title} {(delivered ? "poslat" : "NIJE poslat")}: {m.HomeTeam} – {m.AwayTeam} {SelectionLabel(o.Market, o.Selection)} {x.EvPct:+0.0}% iznad fer (Shin)");
         }
-        return count + failed == 0 ? "" : $" | Shin MaxBet: {count} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "");
+        return count + failed == 0 ? "" : $" | {title}: {count} poslato" + (failed > 0 ? $", {failed} nije uspelo" : "");
     }
 
     /// <param name="method">null = ravnomerno skidanje marže (alarm); inače naziv metoda za fer kvotu (Shin).</param>

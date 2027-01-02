@@ -8,6 +8,9 @@ namespace OddsWatcher.Services;
 /// </summary>
 public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config, SettingsCache settings, TimeProvider clock) : OddsFeed(config, settings, clock)
 {
+    /// <summary>Imenovani HttpClient (Program.cs); Soccerbet ima svoj.</summary>
+    protected virtual string ClientName => nameof(MaxBetService);
+
     public const string Referer = "https://www.maxbet.rs/sr/sportsko-kladjenje/vremenska-ponuda";
 
     public override string Key => PulseScoreService.MaxBetKey;
@@ -27,7 +30,10 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
         : [1, 3];
     static readonly int[] GoalCodes = [22, 24];    // ug 0-2, ug 3+
 
-    record ApiMatch(long Id, string? Home, string? Away, long KickOffTime, bool Blocked, string? LeagueName, Dictionary<string, decimal>? Odds);
+    /// <summary>Kvote su u Odds (MaxBet) ili u BetMap[kod]["NULL"].ov (Soccerbet, starija verzija istog sistema).</summary>
+    record ApiMatch(long Id, string? Home, string? Away, long KickOffTime, bool Blocked, string? LeagueName, Dictionary<string, decimal>? Odds,
+        Dictionary<string, Dictionary<string, BetPick>>? BetMap);
+    record BetPick([property: JsonPropertyName("ov")] decimal? Ov);
     /// <summary>Rezultat po delu igre (hs domaćin, as gost; -1/-2 = nema), p stanje („END“ završen, „DELAYED“ odložen).</summary>
     record MatchResult([property: JsonPropertyName("p")] string? Phase, [property: JsonPropertyName("hs")] Dictionary<string, int>? Home, [property: JsonPropertyName("as")] Dictionary<string, int>? Away);
     record ResultMatch(string? Home, string? Away, long KickOffTime, string? Sport, string? LeagueName, MatchResult? MatchResult);
@@ -39,7 +45,7 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
     /// </summary>
     public override async Task<List<BookResult>> ResultsAsync(DateOnly day, CancellationToken ct)
     {
-        using var res = await httpFactory.CreateClient(nameof(MaxBetService)).GetAsync($"results/sr/day/{day:dd.MM.yyyy}.", ct);
+        using var res = await httpFactory.CreateClient(ClientName).GetAsync($"results/sr/day/{day:dd.MM.yyyy}.", ct);
         var data = await ReadJsonAsync<Results>(res, ct);
         var codes = Codes.ToDictionary(x => x.Value, x => x.Key);
         var list = new List<BookResult>();
@@ -61,11 +67,12 @@ public class MaxBetService(IHttpClientFactory httpFactory, IConfiguration config
 
     protected override async Task<List<FeedMatch>> DownloadAsync(Sport sport, CancellationToken ct)
     {
-        using var res = await httpFactory.CreateClient(nameof(MaxBetService)).GetAsync($"offer/sr/sport/{Codes[sport]}/mob?annex=0", ct);
+        using var res = await httpFactory.CreateClient(ClientName).GetAsync($"offer/sr/sport/{Codes[sport]}/mob?annex=0", ct);
         var offer = await ReadJsonAsync<Offer>(res, ct);
         return (offer.Matches ?? []).Where(m => !m.Blocked && m.Home is not null && m.Away is not null).Select(m =>
         {
-            decimal? P(int code) => m.Odds?.GetValueOrDefault(code.ToString());
+            decimal? P(int code) => m.Odds?.GetValueOrDefault(code.ToString()) is decimal d and > 0 ? d
+                : m.BetMap?.GetValueOrDefault(code.ToString())?.GetValueOrDefault("NULL")?.Ov;
             return new FeedMatch(m.Id.ToString(), sport, m.LeagueName ?? "", m.Home!, m.Away!, DateTimeOffset.FromUnixTimeMilliseconds(m.KickOffTime).UtcDateTime,
                 All(WinnerCodes(sport).Select(P).ToArray()), sport == Sport.Football ? All(GoalCodes.Select(P).ToArray()) : null);
         }).ToList();

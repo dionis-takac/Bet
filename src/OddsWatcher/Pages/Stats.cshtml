@@ -29,6 +29,7 @@
         <a class="@(Model.Vrsta == BetKind.Early ? "active" : "")" title="@(Model.S.EarlyWindowHours)–@(Model.S.AlertWindowHours) h pre meča, bez alarma" href="@Model.Link(("Vrsta", "Early"), ("Ishod", null))">Mozzart rano</a>
         <a class="@(Model.Vrsta == BetKind.MaxBet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "MaxBet"), ("Ishod", null))">MaxBet</a>
         <a class="@(Model.Vrsta == BetKind.Starbet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "Starbet"), ("Ishod", null))">Starbet</a>
+        <a class="@(Model.Vrsta == BetKind.Soccerbet ? "active" : "")" title="Evidencija, bez alarma" href="@Model.Link(("Vrsta", "Soccerbet"), ("Ishod", null))">Soccerbet</a>
     </nav>
 </div>
 <div class="methods" role="group" aria-label="Liste po drugom računanju fer kvote">

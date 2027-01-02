@@ -53,7 +53,7 @@ public class TipResultsWorker(IDbContextFactory<AppDbContext> dbf, TelegramNotif
             var mb = bets[a.MatchId].ToList();
             var scored = mb.FirstOrDefault(v => v.HomeScore is not null && v.AwayScore is not null);
             var same = mb.Where(v => v.Market == a.Market && v.Selection == a.Selection).ToList();
-            var closing = a.Channel == AlertService.ShinMaxBetChannel
+            var closing = AlertService.IsShin(a.Channel)
                 ? same.Select(v => v.ClosingFairShin).FirstOrDefault(x => x is > 1m)
                 : same.Select(v => v.ClosingFair).FirstOrDefault(x => x is > 1m);
             if (scored is { HomeScore: int h, AwayScore: int aw })
@@ -74,7 +74,8 @@ public class TipResultsWorker(IDbContextFactory<AppDbContext> dbf, TelegramNotif
         _ => 0m,
     };
 
-    static string ChatOf(AppSettings s, string? channel) => channel == AlertService.ShinMaxBetChannel ? s.TelegramChatIdShinMaxBet : s.TelegramChatId;
+    static string ChatOf(AppSettings s, string? channel) =>
+        AlertService.ShinChannels.FirstOrDefault(c => c.Channel == channel) is { Channel: not null } c ? c.Chat(s) : s.TelegramChatId;
 
     async Task RepliesAsync(AppDbContext db, AppSettings s, CancellationToken ct)
     {
@@ -92,7 +93,7 @@ public class TipResultsWorker(IDbContextFactory<AppDbContext> dbf, TelegramNotif
             var price = (a.DomesticPrice ?? 0m).ToString("0.00", Inv);
             sb.AppendLine(t.Result == BetResult.Void ? $"Kvota {price}: ulog se vraća" : $"Kvota {price}: <b>{Profit(t).ToString("+0.00;-0.00", Inv)} j</b> (ulog 1 j)");
             if (t.ClosingFair is decimal cf && a.DomesticPrice is decimal dp)
-                sb.AppendLine($"Završna fer kvota{(a.Channel == AlertService.ShinMaxBetChannel ? " (Shin)" : "")}: {cf.ToString("0.00", Inv)} · tip je bio {((dp / cf - 1m) * 100m).ToString("+0.0;-0.0", Inv)}% iznad nje");
+                sb.AppendLine($"Završna fer kvota{(AlertService.IsShin(a.Channel) ? " (Shin)" : "")}: {cf.ToString("0.00", Inv)} · tip je bio {((dp / cf - 1m) * 100m).ToString("+0.0;-0.0", Inv)}% iznad nje");
             var id = await telegram.SendMessageAsync(chat, sb.ToString(), ct, replyTo: a.MessageId, silent: true);
             if (id is null) continue; // pokušaće ponovo za 5 min
             a.ResultSentUtc = Now;
@@ -112,7 +113,7 @@ public class TipResultsWorker(IDbContextFactory<AppDbContext> dbf, TelegramNotif
         var fromLocal = local.Date.AddDays(-7);
         var fromUtc = TimeZoneInfo.ConvertTimeToUtc(fromLocal, tz);
         var toUtc = TimeZoneInfo.ConvertTimeToUtc(local.Date, tz);
-        foreach (var (channel, title) in new (string?, string)[] { (null, "Mozzart"), (AlertService.ShinMaxBetChannel, "MaxBet (Shin)") })
+        foreach (var (channel, title) in new (string?, string)[] { (null, "Mozzart") }.Concat(AlertService.ShinChannels.Select(c => ((string?)c.Channel, c.Title))))
         {
             var chat = ChatOf(s, channel);
             if (string.IsNullOrWhiteSpace(chat)) continue;
