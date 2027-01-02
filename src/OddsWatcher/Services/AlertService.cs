@@ -116,7 +116,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
 
         var drop = ValueSignals.DropPct(o);
         var sb = new StringBuilder();
-        if (ValueSignals.BigDrop(o)) sb.AppendLine($"📉 <b>PAD PINNACLE KVOTE {drop.ToString("0.0", Inv)}%</b>");
+        if (ValueSignals.BigDrop(o)) sb.AppendLine($"📉 <b>PAD {sport.SharpName.ToUpperInvariant()} KVOTE {drop.ToString("0.0", Inv)}%</b>");
         sb.AppendLine($"💰 <b>{book} {x.EvPct.ToString("0.0", Inv)}% iznad fer kvote{(method is null ? "" : $" ({method})")}</b>");
         sb.AppendLine($"🏆 {E(league)}");
         sb.AppendLine($"{sport.Icon} <b>{E(m.HomeTeam)} – {E(m.AwayTeam)}</b>");
@@ -130,7 +130,8 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         sb.AppendLine($"👉 Igraj samo ako je na sajtu bar <b>{F(Math.Ceiling(x.Fair * (100m + minEv)) / 100m)}</b>");
         // Promena od prve preuzete kvote; bez promene samo trenutna.
         var pinnacle = o.OpeningPrice > 1m && o.OpeningPrice != o.Price ? $"{F(o.OpeningPrice)} → {F(o.Price)} ({(-drop).ToString("+0.0;-0.0", Inv)}%)" : F(o.Price);
-        sb.AppendLine($"Pinnacle: {pinnacle} · fer (bez marže{(method is null ? "" : ", " + method)}): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
+        // Osnova je Pinnacle, a za stoni tenis bet365 (Sport.SharpBook).
+        sb.AppendLine($"{sport.SharpName}: {pinnacle} · fer (bez marže{(method is null ? "" : ", " + method)}): {F(x.Fair)} · važi od {TimeHelper.ToLocal(x.SinceUtc, tz):HH:mm}");
         return sb.ToString();
     }
 }
