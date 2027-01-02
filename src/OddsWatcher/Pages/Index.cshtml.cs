@@ -79,7 +79,8 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
                         && (!r.Sport.Recheck || (x.d.FetchedUtc ?? DateTime.MinValue) >= fetched - ValueSignals.FeedFreshness))
                     .Select(x => (x.p, x.d, f: x.f!.Value, ev: (x.d!.Price / x.f!.Value - 1m) * 100m))
                     .Where(x => x.ev >= S.MinDomesticEvPct)
-                    .MaxBy(x => x.ev);
+                    .OrderByDescending(x => x.ev)
+                    .FirstOrDefault(); // prazno: default, bez izuzetka (MaxBy na praznom spisku baca)
                 if (best.d is { } d)
                     list.Add(new Play(r, best.p.Market, best.p.Selection, book, d.Price, best.ev, Math.Ceiling(best.f * (100m + S.MinDomesticEvPct)) / 100m, "Shin"));
             }
