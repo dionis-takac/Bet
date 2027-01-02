@@ -74,6 +74,7 @@ builder.Services.AddSingleton<AlertService>();
 builder.Services.AddSingleton<ValueBetService>();
 builder.Services.AddSingleton<WatcherEngine>();
 builder.Services.AddHostedService<WatcherWorker>();
+builder.Services.AddHostedService<TipResultsWorker>();
 
 builder.Services.AddRazorPages();
 
@@ -178,6 +179,12 @@ using (var scope = app.Services.CreateScope())
 
         IF COL_LENGTH('AlertsSent', 'Channel') IS NULL
         ALTER TABLE [AlertsSent] ADD [Channel] nvarchar(20) NULL;
+
+        IF COL_LENGTH('AlertsSent', 'MessageId') IS NULL
+        ALTER TABLE [AlertsSent] ADD [ChatId] nvarchar(100) NULL, [MessageId] bigint NULL, [ResultSentUtc] datetime2 NULL;
+
+        IF COL_LENGTH('Settings', 'WeeklySummaryWeek') IS NULL
+        ALTER TABLE [Settings] ADD [WeeklySummaryWeek] nvarchar(10) NOT NULL DEFAULT '';
 
         IF COL_LENGTH('ValueBets', 'ClosingFairShin') IS NULL
         ALTER TABLE [ValueBets] ADD [ClosingFairShin] decimal(8,3) NULL;

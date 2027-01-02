@@ -13,18 +13,23 @@ public class TelegramOptions
 public class TelegramNotifier(HttpClient http, IOptionsMonitor<TelegramOptions> options, ILogger<TelegramNotifier> log)
 {
     DateTime _lastSend = DateTime.MinValue;
+    /// <summary>Bez polja sa null vrednošću (npr. reply_parameters kad poruka nije odgovor).</summary>
+    static readonly JsonSerializerOptions SkipNulls = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     readonly SemaphoreSlim _lock = new(1, 1);
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(options.CurrentValue.BotToken);
 
     string Url(string method) => $"https://api.telegram.org/bot{options.CurrentValue.BotToken}/{method}";
 
-    public async Task<bool> SendAsync(string chatId, string html, CancellationToken ct)
+    public async Task<bool> SendAsync(string chatId, string html, CancellationToken ct) => await SendMessageAsync(chatId, html, ct) is not null;
+
+    /// <summary>ID poslate poruke, ili null ako slanje nije uspelo. replyTo: odgovor ispod te poruke; silent: bez zvuka.</summary>
+    public async Task<long?> SendMessageAsync(string chatId, string html, CancellationToken ct, long? replyTo = null, bool silent = false)
     {
         if (!IsConfigured || string.IsNullOrWhiteSpace(chatId))
         {
             log.LogWarning("Telegram nije podešen (BotToken / ChatId) – poruka nije poslata.");
-            return false;
+            return null;
         }
 
         await _lock.WaitAsync(ct);
@@ -42,11 +47,18 @@ public class TelegramNotifier(HttpClient http, IOptionsMonitor<TelegramOptions> 
                     text = html,
                     parse_mode = "HTML",
                     disable_web_page_preview = true,
-                }, ct);
+                    disable_notification = silent,
+                    // Ako je originalna poruka obrisana, odgovor ipak stiže, samo bez veze sa njom.
+                    reply_parameters = replyTo is long r ? new { message_id = r, allow_sending_without_reply = true } : null,
+                }, SkipNulls, ct);
                 _lastSend = DateTime.UtcNow;
-                if (resp.IsSuccessStatusCode) return true;
-
                 var body = await resp.Content.ReadAsStringAsync(ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    try { return JsonDocument.Parse(body).RootElement.GetProperty("result").GetProperty("message_id").GetInt64(); }
+                    catch { return 0; } // poslato, ali bez ID-a u odgovoru
+                }
+
                 if ((int)resp.StatusCode == 429)
                 {
                     var retry = 3;
@@ -55,9 +67,9 @@ public class TelegramNotifier(HttpClient http, IOptionsMonitor<TelegramOptions> 
                     continue;
                 }
                 log.LogWarning("Telegram greška {Status}: {Body}", (int)resp.StatusCode, body);
-                return false;
+                return null;
             }
-            return false;
+            return null;
         }
         finally { _lock.Release(); }
     }

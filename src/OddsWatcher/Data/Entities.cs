@@ -88,6 +88,10 @@ public class AlertSent
     public bool Delivered { get; set; }
     /// <summary>null = Mozzart alarm; "shin-maxbet" = poseban kanal za MaxBet po Shin metodu.</summary>
     [MaxLength(20)] public string? Channel { get; set; }
+    /// <summary>Čet i ID poslate poruke, da rezultat posle meča stigne kao odgovor ispod nje (TipResultsWorker).</summary>
+    [MaxLength(100)] public string? ChatId { get; set; }
+    public long? MessageId { get; set; }
+    public DateTime? ResultSentUtc { get; set; }
 }
 
 /// <summary>Po kom pravilu je opklada zabeležena: kao Mozzart alarm, rano (bez alarma), ili MaxBet/Starbet po pravilu alarma, samo za evidenciju.</summary>
@@ -232,6 +236,8 @@ public class AppSettings
     [MaxLength(100)] public string TelegramChatId { get; set; } = "";
     /// <summary>Poseban kanal za MaxBet kvote bar MinDomesticEvPct iznad Pinnacle fer kvote po Shin metodu (lista „Shin · MaxBet“); prazno = ne šalje se.</summary>
     [MaxLength(100)] public string TelegramChatIdShinMaxBet { get; set; } = "";
+    /// <summary>Nedelja (ISO, npr. 2027-W02) za koju je nedeljni presek već poslat.</summary>
+    [MaxLength(10)] public string WeeklySummaryWeek { get; set; } = "";
 
     // Tržišta
     public bool Track1X2 { get; set; } = true;

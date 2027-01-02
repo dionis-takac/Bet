@@ -52,7 +52,8 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
 
-            var delivered = await telegram.SendAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, null, await NamesAsync(db, x, ct)), ct);
+            var msgId = await telegram.SendMessageAsync(s.TelegramChatId, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, null, await NamesAsync(db, x, ct)), ct);
+            var delivered = msgId is not null;
             // Ako je Telegram podešen a slanje nije uspelo – ne upisuj, pokušaće ponovo sledećeg ciklusa.
             if (!delivered && telegram.IsConfigured && !string.IsNullOrWhiteSpace(s.TelegramChatId)) { failed++; continue; }
 
@@ -61,6 +62,7 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
                 MatchId = o.MatchId, Market = o.Market, Selection = o.Selection,
                 ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
                 ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
+                ChatId = delivered ? s.TelegramChatId : null, MessageId = msgId is > 0 ? msgId : null,
             });
             await db.SaveChangesAsync(ct);
             SentInCycle++;
@@ -83,11 +85,13 @@ public class AlertService(TelegramNotifier telegram, ValueSignals signals, Watch
         {
             var (o, m) = (x.Sharp, x.Match);
             if (sent.Contains(o.MatchId)) continue;
-            var delivered = await telegram.SendAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
+            var msgId = await telegram.SendMessageAsync(s.TelegramChatIdShinMaxBet, BuildMessage(titles.GetValueOrDefault(m.SportKey, m.SportKey), x, s.MinDomesticEvPct, tz, "Shin", await NamesAsync(db, x, ct)), ct);
+            var delivered = msgId is not null;
             if (!delivered && telegram.IsConfigured) { failed++; continue; }
             db.AlertsSent.Add(new AlertSent
             {
                 MatchId = o.MatchId, Market = o.Market, Selection = o.Selection, Channel = ShinMaxBetChannel,
+                ChatId = delivered ? s.TelegramChatIdShinMaxBet : null, MessageId = msgId is > 0 ? msgId : null,
                 ReferencePrice = o.OpeningPrice, SharpPrice = o.Price, DomesticPrice = x.Domestic.Price, DomesticBookmaker = x.Domestic.Bookmaker,
                 ChangePct = Math.Round((o.Price / o.OpeningPrice - 1m) * 100m, 2), SentUtc = clock.GetUtcNow().UtcDateTime, Delivered = delivered,
             });
