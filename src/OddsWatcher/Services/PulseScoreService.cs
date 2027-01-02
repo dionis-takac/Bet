@@ -322,6 +322,7 @@ public class PulseScoreService(IDbContextFactory<AppDbContext> dbf, IHttpClientF
     /// </summary>
     async Task RequestRechecksAsync(AppDbContext db, Sport sport, AppSettings s, List<Found> pairs, List<(OddsFeed Feed, List<FeedMatch> Matches)> extra, bool force, CancellationToken ct)
     {
+        if (!sport.Recheck) return;
         var now = Now;
         var soon = pairs.Where(p => p.Extra.Count > 0 && p.Sharp.Live != true && p.Sharp.StartTime.ToUniversalTime() > now + ValueSignals.MinBeforeKickoff
             && p.Sharp.StartTime.ToUniversalTime() <= now.AddHours(s.AlertWindowHours)).ToList();

@@ -13,10 +13,11 @@ namespace OddsWatcher.Services;
 /// <param name="SharpBook">Kladionica na PulseScore-u čija je kvota osnova (fer kvota): Pinnacle (ps3838), a gde ga nema bet365.</param>
 /// <param name="Mozzart">Da li se preuzima i Mozzart (alarm); bez njega sport ide samo u evidenciju dodatnih kladionica.</param>
 /// <param name="HasResults">Da li LiveScore ima rezultate; bez njih se ishod upisuje samo ručno.</param>
+/// <param name="Recheck">Kvota dodatne kladionice mora da bude sveža (ValueSignals.FeedFreshness) i pre tipa se ponovo preuzima; stoni tenis ne, jer tamo domaće kladionice ionako kasne za osnovom.</param>
 /// <param name="SaveCalls">Preskače se kad PulseScore potrošnja ide iznad proseka za taj deo meseca, da Mozzart alarmi ne ostanu bez poziva.</param>
 public record Sport(string Path, string Name, string Icon, bool ThreeWay, string WinnerLabel, TimeSpan MaxTimeDiff, int MaxPages, bool People = false,
     string Period = "FULL_TIME", string? ResultsPath = null, TimeSpan? MinInterval = null,
-    string SharpBook = PulseScoreService.SharpKey, bool Mozzart = true, bool HasResults = true, bool SaveCalls = false)
+    string SharpBook = PulseScoreService.SharpKey, bool Mozzart = true, bool HasResults = true, bool SaveCalls = false, bool Recheck = true)
 {
     public static readonly Sport Football = new("soccer", "Fudbal", "⚽", true, "Konačan ishod", TimeSpan.FromMinutes(20), 2);
     /// <summary>Samo pobednik sa produžecima: poene i hendikep Mozzart računa bez produžetaka, a Pinnacle sa njima.</summary>
@@ -30,7 +31,7 @@ public record Sport(string Path, string Name, string Icon, bool ThreeWay, string
     /// Jedna strana (30 mečeva) pokriva ~50 min, što je dovoljno za period alarma. LiveScore nema stoni tenis.
     /// </summary>
     public static readonly Sport TableTennis = new("table-tennis", "Stoni tenis", "🏓", false, "Pobednik meča", TimeSpan.FromMinutes(15), 1, People: true,
-        SharpBook: PulseScoreService.Bet365Key, Mozzart: false, HasResults: false, SaveCalls: true);
+        SharpBook: PulseScoreService.Bet365Key, Mozzart: false, HasResults: false, SaveCalls: true, Recheck: false);
 
     public static readonly Sport[] All = [Football, Basketball, Tennis, Hockey, TableTennis];
 

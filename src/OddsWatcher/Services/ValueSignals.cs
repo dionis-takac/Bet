@@ -17,6 +17,15 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
     /// <summary>Kasnije od ovoga nema vremena da se odigra, pa se ne javlja i ne beleži.</summary>
     public static readonly TimeSpan MinBeforeKickoff = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Kvota dodatne kladionice (MaxBet, Starbet, Soccerbet) ulazi u tip i statistiku samo ako je preuzeta posle Pinnacle kvote, ili najviše ovoliko pre nje.
+    /// Starija čeka da je worker te kladionice ponovo preuzme (OddsFeed.RequestRecheck), pa tip ode tek sa proverenom kvotom.
+    /// </summary>
+    public static readonly TimeSpan FeedFreshness = TimeSpan.FromMinutes(1);
+
+    static bool Fresh(Sport sport, OddsCurrent d, DateTime at) =>
+        !sport.Recheck || !PulseScoreService.TrackedKeys.Contains(d.Bookmaker) || (d.FetchedUtc ?? DateTime.MinValue) >= at - FeedFreshness;
+
     /// <summary>Od ovolikog pada Pinnacle kvote meč se posebno označava na strani i u poruci.</summary>
     public const decimal BigDropPct = 5m;
 
@@ -98,11 +107,11 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                         if (evBy < s.MinDomesticEvPct) continue;
                         var k = (o.MatchId, o.Market, o.Selection, book + tag);
                         var from = since[k] = _since.TryGetValue(k, out var t0) ? t0 : at;
-                        if (inWindow && at - from >= TimeSpan.FromMinutes(s.HoldMinutes)) list.Add(new ValueSignal(o, d, m, f, evBy, from));
+                        if (inWindow && Fresh(Sport.Of(m.SportKey), d, at) && at - from >= TimeSpan.FromMinutes(s.HoldMinutes)) list.Add(new ValueSignal(o, d, m, f, evBy, from));
                     }
                 if (inWindow && BigDrop(o))
                     foreach (var book in PulseScoreService.DomesticKeys)
-                        if (g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o is { } d && d.Price > fair)
+                        if (g.FirstOrDefault(x => x.o.LastSeenUtc >= at && x.o.Bookmaker == book && x.o.Selection == o.Selection)?.o is { } d && d.Price > fair && Fresh(Sport.Of(m.SportKey), d, at))
                             dropList.Add(new ValueSignal(o, d, m, fair, (d.Price / fair - 1m) * 100m, at));
                 foreach (var book in PulseScoreService.DomesticKeys)
                 {
@@ -117,7 +126,8 @@ public class ValueSignals(PulseScoreService pulse, TimeProvider clock)
                     if (ev < s.MinDomesticEvPct) continue;
 
                     since[key] = start;
-                    if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes))
+                    if (m.CommenceTimeUtc >= now + MinBeforeKickoff && m.CommenceTimeUtc <= now.AddHours(s.AlertWindowHours) && at - start >= TimeSpan.FromMinutes(s.HoldMinutes)
+                        && (mozzart || Fresh(Sport.Of(m.SportKey), dom, at)))
                         (mozzart ? held : tracked).Add(new ValueSignal(o, dom, m, fair, ev, start));
                 }
             }
