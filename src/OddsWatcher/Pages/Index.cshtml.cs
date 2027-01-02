@@ -19,6 +19,10 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
         public decimal? Fair(string market, string sel) =>
             ValueSignals.FairPrice(Sharp.Values.Where(o => o.Market == market).ToList(), sel, market);
 
+        /// <summary>Fer kvota po Shin metodu (za MaxBet, Starbet i Soccerbet u „Igraj sada“, kao njihovi Shin kanali).</summary>
+        public decimal? ShinFair(string market, string sel) =>
+            ValueSignals.ShinFair(Sharp.Values.Where(o => o.Market == market).ToList(), sel, market);
+
         /// <summary>Najmanja Mozzart kvota po kojoj se igra (fer + traženi %), zaokružena naviše.</summary>
         public decimal? MinPrice(string market, string sel, decimal minEv) =>
             Fair(market, sel) is { } fair ? Math.Ceiling(fair * (100m + minEv)) / 100m : null;
@@ -46,6 +50,42 @@ public class IndexModel(IDbContextFactory<AppDbContext> dbf, WatcherState state,
     }
 
     public enum Mark { None, Early, Play }
+
+    /// <summary>Kartica „Igraj sada“: Mozzart po pravilu alarma (ravnomerno), ostale kladionice po Shin metodu, kao njihovi kanali.</summary>
+    public record Play(Row Row, string Market, string Sel, string Book, decimal Price, decimal Ev, decimal MinPrice, string? Method);
+
+    public List<Play> Plays()
+    {
+        var list = new List<Play>();
+        var at = (Sport sport) => pulse.LastFetchUtc(sport);
+        foreach (var r in Rows)
+        {
+            foreach (var c in Columns)
+            {
+                var market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market;
+                if (MarkOf(r, market, c.Sel) == Mark.Play)
+                    list.Add(new Play(r, market, c.Sel, r.Domestic[market + c.Sel].Bookmaker, r.Domestic[market + c.Sel].Price, r.Ev(market, c.Sel) ?? 0m,
+                        r.MinPrice(market, c.Sel, S.MinDomesticEvPct) ?? 0m, null));
+            }
+            var left = r.Match.CommenceTimeUtc - DateTime.UtcNow;
+            if (left < ValueSignals.MinBeforeKickoff || left > TimeSpan.FromHours(S.AlertWindowHours) || at(r.Sport) is not { } fetched) continue;
+            foreach (var book in PulseScoreService.TrackedKeys)
+            {
+                // Isti uslovi kao Shin signal: kvote iz poslednjeg preuzimanja, a domaća sveža (osim stonog tenisa); jedna igra po meču i kladionici.
+                var best = r.Sharp.Values
+                    .Where(p => p.Price <= S.MaxOddsToTrack && p.LastSeenUtc >= fetched && (r.Sport.ThreeWay || p.Market == WatcherEngine.MarketWinner))
+                    .Select(p => (p, d: r.Books[book].GetValueOrDefault(p.Market + p.Selection), f: r.ShinFair(p.Market, p.Selection)))
+                    .Where(x => x.d is not null && x.f is > 1m && x.d.LastSeenUtc >= fetched
+                        && (!r.Sport.Recheck || (x.d.FetchedUtc ?? DateTime.MinValue) >= fetched - ValueSignals.FeedFreshness))
+                    .Select(x => (x.p, x.d, f: x.f!.Value, ev: (x.d!.Price / x.f!.Value - 1m) * 100m))
+                    .Where(x => x.ev >= S.MinDomesticEvPct)
+                    .MaxBy(x => x.ev);
+                if (best.d is { } d)
+                    list.Add(new Play(r, best.p.Market, best.p.Selection, book, d.Price, best.ev, Math.Ceiling(best.f * (100m + S.MinDomesticEvPct)) / 100m, "Shin"));
+            }
+        }
+        return list.OrderBy(x => x.Row.Match.CommenceTimeUtc).ToList();
+    }
 
     /// <summary>Isti uslovi kao za alarm: dovoljno iznad fer, kvote iz poslednjeg preuzimanja i dovoljno blizu početka.</summary>
     public Mark MarkOf(Row r, string market, string sel)

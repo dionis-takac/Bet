@@ -39,11 +39,7 @@ else if (Model.Pulse.LastError is string err)
     var limitHit = Model.PulseCalls >= Model.S.PulseMonthlyCalls;
     var broken = limitHit || Model.Pulse.LastError is not null || !Model.Pulse.IsConfigured;
     var (dot, status) = Model.S.Paused ? ("#dc9a00", "Pauzirano") : broken ? ("#b42318", "Ne radi") : ("#087443", "Prati kvote");
-    var plays = (from r in Model.Rows
-                 from c in IndexModel.Columns
-                 let market = c.Market == WatcherEngine.Market1X2 ? r.Sport.WinnerMarket : c.Market
-                 where Model.MarkOf(r, market, c.Sel) == IndexModel.Mark.Play
-                 select (Row: r, Market: market, c.Sel)).ToList();
+    var plays = Model.Plays();
 }
 <div class="status">
     <div><span class="dot" style="background: @dot"></span><b>@status</b></div>
@@ -58,24 +54,32 @@ else if (Model.Pulse.LastError is string err)
 <div class="head sec"><h2>Igraj sada</h2></div>
 @if (plays.Count == 0)
 {
-    <div class="empty">Trenutno nema kvote za igru. Kad se pojavi, stiže ti poruka na Telegram.</div>
+    <div class="empty">Trenutno nema kvote za igru. Kad se pojavi, stiže ti poruka na Telegram (Mozzart, a MaxBet i Soccerbet u svoje kanale, ako su podešeni).</div>
 }
 else
 {
+    <nav class="seg mb-3 play-filter" aria-label="Kladionica">
+        <button type="button" data-book="" class="active">Sve <span class="text-muted">@plays.Count</span></button>
+        @foreach (var bk in PulseScoreService.DomesticKeys)
+        {
+            <button type="button" data-book="@bk">@PulseScoreService.BookName(bk) <span class="text-muted">@plays.Count(p => p.Book == bk)</span></button>
+        }
+    </nav>
+    <div id="play-none" class="empty mb-3" hidden>Za ovu kladionicu trenutno nema kvote za igru.</div>
     <div class="row g-3">
     @foreach (var x in plays)
     {
         var m = x.Row.Match;
-        <div class="col-md-6 col-xl-4"><div class="play-card">
+        <div class="col-md-6 col-xl-4 play-col" data-book="@x.Book"><div class="play-card">
             <div class="soft">@x.Row.Sport.Icon @x.Row.League</div>
             <div class="match">@m.HomeTeam – @m.AwayTeam</div>
             <div class="soft">Počinje u @x.Row.KickoffLocal.ToString("HH:mm"), <b data-kick="@Kick(m)"></b></div>
             <div class="pick">
                 <div><div class="soft">@(x.Market == x.Row.Sport.WinnerMarket ? x.Row.Sport.WinnerLabel : AlertService.MarketLabel(x.Market))</div>
                 <strong>@AlertService.SelectionLabel(x.Market, x.Sel)@(x.Row.Sport.ThreeWay ? "" : $" ({(x.Sel == "1" ? m.HomeTeam : m.AwayTeam)})")</strong></div>
-                <div class="price">@x.Row.Domestic[x.Market + x.Sel].Price.ToString("0.00")</div>
+                <div class="price">@x.Price.ToString("0.00")</div>
             </div>
-            @{ var domBook = x.Row.Domestic[x.Market + x.Sel].Bookmaker; var names = Model.Names.GetValueOrDefault((m.Id, domBook)); }
+            @{ var domBook = x.Book; var names = Model.Names.GetValueOrDefault((m.Id, domBook)); }
             <div class="play-actions">
                 @if (names is not null)
                 {
@@ -87,7 +91,7 @@ else
                     <a class="btn btn-sm btn-primary" href="@url" target="_blank" rel="noopener">Otvori @PulseScoreService.BookName(domBook) ↗</a>
                 }
             </div>
-            <div class="rule">@PulseScoreService.BookName(x.Row.Domestic[x.Market + x.Sel].Bookmaker) je <b>@(x.Row.Ev(x.Market, x.Sel)?.ToString("0.0"))%</b> iznad fer kvote. Igraj samo ako je kvota bar <b>@(x.Row.MinPrice(x.Market, x.Sel, Model.S.MinDomesticEvPct)?.ToString("0.00"))</b>.</div>
+            <div class="rule">@PulseScoreService.BookName(x.Book) je <b>@x.Ev.ToString("0.0")%</b> iznad fer kvote@(x.Method is null ? "" : $" ({x.Method})"). Igraj samo ako je kvota bar <b>@x.MinPrice.ToString("0.00")</b>.</div>
         </div></div>
     }
     </div>
@@ -221,6 +225,27 @@ else
 
 @section Scripts {
 <script>
+    // „Igraj sada“ po kladionici; izbor se pamti u ovoj kartici pregledača i važi i posle osvežavanja.
+    let playBook = "";
+    try { playBook = sessionStorage.getItem("playBook") ?? ""; } catch { }
+    function applyPlayFilter() {
+        let shown = 0;
+        for (const c of document.querySelectorAll(".play-col")) {
+            const ok = !playBook || c.dataset.book === playBook;
+            c.hidden = !ok;
+            if (ok) shown++;
+        }
+        for (const b of document.querySelectorAll(".play-filter button")) b.classList.toggle("active", b.dataset.book === playBook);
+        const none = document.getElementById("play-none");
+        if (none) none.hidden = shown > 0 || document.querySelectorAll(".play-col").length === 0;
+    }
+    document.addEventListener("click", e => {
+        const b = e.target.closest(".play-filter button");
+        if (!b) return;
+        playBook = b.dataset.book;
+        try { sessionStorage.setItem("playBook", playBook); } catch { }
+        applyPlayFilter();
+    });
     // Dugme se menja pri osvežavanju strane, pa se klik hvata na dokumentu.
     document.addEventListener("click", async e => {
         const b = e.target.closest(".copy-name");
@@ -262,6 +287,7 @@ else
         $(f).addEventListener("input", () => { sessionStorage.setItem(f, $(f).value); applyFilters(); });
     }
     applyFilters();
+    applyPlayFilter();
     countdown();
     setInterval(countdown, 30000);
 
@@ -282,6 +308,7 @@ else
                         document.querySelectorAll(".flash").forEach(x => x.remove());
                         version = v;
                         applyFilters();
+                        applyPlayFilter();
                         countdown();
                     }
                 }

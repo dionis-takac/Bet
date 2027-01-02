@@ -146,6 +146,10 @@ h3 { font-size: .95rem; font-weight: 650; margin: 0 0 .5rem; }
 .seg a { padding: .4rem .9rem; border-radius: .5rem; text-decoration: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .seg a:hover { color: var(--ink); }
 .seg a.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(22 33 27 / .12); }
+.seg button { border: 0; background: none; font: inherit; padding: .4rem .9rem; border-radius: .5rem; color: var(--muted); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.seg button:hover { color: var(--ink); }
+.seg button.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(22 33 27 / .12); }
+.play-filter { flex-wrap: wrap; }
 /* Drugi red: Shin i Power, svaki sa svojim kladionicama */
 .methods { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem 1rem; margin: -.4rem 0 1rem; }
 .methods .seg { align-items: center; background: none; border: 1px solid #ccd4ce; font-size: .9rem; }
